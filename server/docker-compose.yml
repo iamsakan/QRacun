@@ -1,0 +1,14 @@
+# Lokalna baza PostgreSQL za razvoj in teste: docker compose up -d
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: qracun
+    ports:
+      - "5432:5432"
+    volumes:
+      - qracun-db:/var/lib/postgresql/data
+volumes:
+  qracun-db:
