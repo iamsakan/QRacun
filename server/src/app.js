@@ -1,13 +1,19 @@
 import express from 'express';
 
+import { authRouter } from './auth.js';
+
 // Sestavi aplikacijo Express. Loceno od zagona, da jo lahko uporabijo testi.
 export function createApp() {
   const app = express();
 
+  // Render streznik stoji za posrednikom (proxy); brez tega omejitev poskusov ne vidi pravega IP.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   // Preverjanje, ali streznik dela (Render ga uporablja za health check).
   app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+  app.use('/api/auth', authRouter);
 
   app.use((req, res) => res.status(404).json({ error: 'Ta naslov ne obstaja.' }));
 

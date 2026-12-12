@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { rateLimit } from 'express-rate-limit';
 
 import { query } from './db.js';
 import { isEmail } from './validate.js';
@@ -42,7 +43,16 @@ export function requireAuth(req, res, next) {
 
 export const authRouter = express.Router();
 
-authRouter.post('/register', async (req, res) => {
+// Najvec 20 poskusov prijave ali registracije na 15 minut z istega naslova IP.
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Preveč poskusov. Poskusi znova čez nekaj minut.' },
+});
+
+authRouter.post('/register', limiter, async (req, res) => {
   const email = normalizeEmail(req.body?.email);
   const password = req.body?.password;
   if (!isEmail(email)) {
@@ -67,4 +77,32 @@ authRouter.post('/register', async (req, res) => {
     }
     throw error;
   }
+});
+
+authRouter.post('/login', limiter, async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const password = req.body?.password;
+  const result = await query('SELECT id, email, password_hash FROM users WHERE email = $1', [email]);
+  const row = result.rows[0];
+
+  // Isto sporocilo za napacno e-posto in napacno geslo, da ne razkrijemo, kateri racuni obstajajo.
+  const ok = row && typeof password === 'string' && (await bcrypt.compare(password, row.password_hash));
+  if (!ok) {
+    return res.status(401).json({ error: 'Napačen e-poštni naslov ali geslo.' });
+  }
+  const user = { id: row.id, email: row.email };
+  res.json({ token: createToken(user), user });
+});
+
+// Podatki o prijavljenem uporabniku.
+authRouter.get('/me', requireAuth, async (req, res) => {
+  const result = await query('SELECT id, email FROM users WHERE id = $1', [req.userId]);
+  if (!result.rows[0]) return res.status(401).json({ error: 'Uporabnik ne obstaja več.' });
+  res.json({ user: result.rows[0] });
+});
+
+// Izbrise uporabnika in vse njegove podatke na strezniku.
+authRouter.delete('/me', requireAuth, async (req, res) => {
+  await query('DELETE FROM users WHERE id = $1', [req.userId]);
+  res.status(204).end();
 });
