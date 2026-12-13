@@ -160,16 +160,28 @@ describe('sinhronizacija', () => {
 
   test('novejša sprememba zmaga, starejša se zavrne', async () => {
     const token = await register();
-    await sync(token, { since: 0, changes: { customers: [customer({ name: 'Novo ime', updatedAt: '2026-11-21T10:00:00.000Z' })] } });
+    await sync(token, {
+      since: 0,
+      changes: {
+        customers: [customer({ name: 'Novo ime', updatedAt: '2026-11-21T10:00:00.000Z' })],
+        profile: { data: { name: 'Novo s.p.' }, updatedAt: '2026-11-21T10:00:00.000Z' },
+      },
+    });
 
-    // Druga naprava poslje starejso spremembo iste stranke.
+    // Druga naprava poslje starejso spremembo iste stranke in podatkov s.p.
     const res = await sync(token, {
       since: 0,
-      changes: { customers: [customer({ name: 'Staro ime', updatedAt: '2026-11-20T09:00:00.000Z' })] },
+      changes: {
+        customers: [customer({ name: 'Staro ime', updatedAt: '2026-11-20T09:00:00.000Z' })],
+        profile: { data: { name: 'Staro s.p.' }, updatedAt: '2026-11-20T09:00:00.000Z' },
+      },
     });
     assert.equal(res.body.changes.customers[0].name, 'Novo ime');
+    assert.equal(res.body.changes.profile.data.name, 'Novo s.p.');
     const stored = (await query('SELECT name FROM customers')).rows[0];
     assert.equal(stored.name, 'Novo ime');
+    const storedProfile = (await query('SELECT data FROM profiles')).rows[0];
+    assert.equal(storedProfile.data.name, 'Novo s.p.');
   });
 
   test('zavrnjena sprememba vrne trenutni zapis, tudi če je starejši od since', async () => {
