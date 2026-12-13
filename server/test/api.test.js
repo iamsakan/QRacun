@@ -47,6 +47,24 @@ function customer(extra) {
   };
 }
 
+function invoice(extra) {
+  return {
+    id: 'i-1',
+    number: '2026-001',
+    customerId: 'c-1',
+    issueDate: '2026-11-20',
+    serviceDate: '2026-11-20',
+    dueDate: '2026-12-05',
+    paidDate: null,
+    vatRate: 0,
+    note: '',
+    items: [{ description: 'Izdelava logotipa', quantity: 1, unit: 'kos', price: 240 }],
+    deleted: false,
+    updatedAt: '2026-11-20T10:00:00.000Z',
+    ...extra,
+  };
+}
+
 function sync(token, body) {
   return request(app).post('/api/sync').set('Authorization', `Bearer ${token}`).send(body);
 }
@@ -104,6 +122,120 @@ describe('prijava', () => {
     const del = await request(app).delete('/api/auth/me').set('Authorization', `Bearer ${token}`);
     assert.equal(del.status, 204);
     assert.equal((await query('SELECT COUNT(*)::int AS n FROM customers')).rows[0].n, 0);
+  });
+});
+
+describe('sinhronizacija', () => {
+  test('prva sinhronizacija shrani podatke in vrne cursor', async () => {
+    const token = await register();
+    const res = await sync(token, {
+      since: 0,
+      changes: {
+        profile: { data: { name: 'Janez Novak s.p.' }, updatedAt: '2026-11-20T10:00:00.000Z' },
+        customers: [customer()],
+        invoices: [invoice()],
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.cursor > 0);
+    assert.equal(res.body.changes.customers.length, 1);
+    assert.deepEqual(res.body.changes.invoices[0], invoice());
+    assert.equal(res.body.changes.profile.data.name, 'Janez Novak s.p.');
+  });
+
+  test('druga naprava dobi podatke prve, nato samo novosti', async () => {
+    const token = await register();
+    await sync(token, { since: 0, changes: { customers: [customer()], invoices: [invoice()] } });
+
+    const device2 = await sync(token, { since: 0, changes: {} });
+    assert.equal(device2.body.changes.customers.length, 1);
+    assert.equal(device2.body.changes.invoices.length, 1);
+
+    const again = await sync(token, { since: device2.body.cursor, changes: {} });
+    assert.equal(again.body.changes.customers.length, 0);
+    assert.equal(again.body.changes.invoices.length, 0);
+    assert.equal(again.body.changes.profile, null);
+    assert.equal(again.body.cursor, device2.body.cursor);
+  });
+
+  test('novejša sprememba zmaga, starejša se zavrne', async () => {
+    const token = await register();
+    await sync(token, { since: 0, changes: { customers: [customer({ name: 'Novo ime', updatedAt: '2026-11-21T10:00:00.000Z' })] } });
+
+    // Druga naprava poslje starejso spremembo iste stranke.
+    const res = await sync(token, {
+      since: 0,
+      changes: { customers: [customer({ name: 'Staro ime', updatedAt: '2026-11-20T09:00:00.000Z' })] },
+    });
+    assert.equal(res.body.changes.customers[0].name, 'Novo ime');
+    const stored = (await query('SELECT name FROM customers')).rows[0];
+    assert.equal(stored.name, 'Novo ime');
+  });
+
+  test('zavrnjena sprememba vrne trenutni zapis, tudi če je starejši od since', async () => {
+    const token = await register();
+    const first = await sync(token, {
+      since: 0,
+      changes: { invoices: [invoice({ paidDate: '2026-11-25', updatedAt: '2026-11-25T10:00:00.000Z' })] },
+    });
+    const res = await sync(token, {
+      since: first.body.cursor,
+      changes: { invoices: [invoice({ updatedAt: '2026-11-22T10:00:00.000Z' })] },
+    });
+    assert.equal(res.body.changes.invoices.length, 1);
+    assert.equal(res.body.changes.invoices[0].paidDate, '2026-11-25');
+  });
+
+  test('izbris se prenese kot oznaka deleted', async () => {
+    const token = await register();
+    await sync(token, { since: 0, changes: { invoices: [invoice()] } });
+    const res = await sync(token, {
+      since: 0,
+      changes: { invoices: [invoice({ deleted: true, updatedAt: '2026-11-22T10:00:00.000Z' })] },
+    });
+    assert.equal(res.body.changes.invoices[0].deleted, true);
+  });
+
+  test('uporabnik ne vidi in ne more spremeniti podatkov drugega uporabnika', async () => {
+    const ana = await register('ana@primer.si');
+    const bor = await register('bor@primer.si');
+    await sync(ana, { since: 0, changes: { customers: [customer()] } });
+
+    // Bor poslje zapis z istim id, kot ga ima Ana.
+    await sync(bor, { since: 0, changes: { customers: [customer({ name: 'Borova stranka', updatedAt: '2026-12-01T00:00:00.000Z' })] } });
+
+    const anaData = await sync(ana, { since: 0, changes: {} });
+    assert.equal(anaData.body.changes.customers.length, 1);
+    assert.equal(anaData.body.changes.customers[0].name, 'Pekarna Klas d.o.o.');
+    const borData = await sync(bor, { since: 0, changes: {} });
+    assert.equal(borData.body.changes.customers[0].name, 'Borova stranka');
+  });
+
+  test('neveljavni podatki vrnejo 400 in nič se ne shrani', async () => {
+    const token = await register();
+    const res = await sync(token, {
+      since: 0,
+      changes: { customers: [customer()], invoices: [invoice({ items: [{ description: 'x', quantity: -1, unit: 'kos', price: 5 }] })] },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Neveljavna količina postavke.');
+
+    // Datum ima pravo obliko, a ne obstaja.
+    const date = await sync(token, { since: 0, changes: { customers: [customer()], invoices: [invoice({ dueDate: '2026-02-30' })] } });
+    assert.equal(date.status, 400);
+    assert.equal(date.body.error, 'Neveljaven datum dueDate.');
+    assert.equal((await query('SELECT COUNT(*)::int AS n FROM customers')).rows[0].n, 0);
+  });
+
+  test('napačen JSON vrne 400', async () => {
+    const token = await register();
+    const res = await request(app)
+      .post('/api/sync')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/json')
+      .send('{ to ni json');
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Telo zahteve ni veljaven JSON.');
   });
 });
 
