@@ -2,6 +2,8 @@
 
 Node.js + Express + PostgreSQL. Skrbi za registracijo, prijavo in sinhronizacijo podatkov med napravami. Opis API-ja je v [`docs/openapi.yaml`](../docs/openapi.yaml).
 
+**Objavljeni strežnik:** https://qracun-api.onrender.com (preverjanje: https://qracun-api.onrender.com/api/health vrne `{"ok":true}`). Teče na Renderju (Frankfurt), baza `qracun` pa na Neonu (EU).
+
 | Datoteka | Naloga |
 | --- | --- |
 | `src/index.js` | zagon: ustvari tabele in zažene strežnik |
@@ -68,8 +70,8 @@ Testi uporabljajo bazo iz `.env.test` in **pred vsakim testom izbrišejo vse pod
    - Instance Type: Free
    - Environment Variables: `DATABASE_URL` = naslov baze `qracun` z Neona, `JWT_SECRET` = niz iz 2. koraka
    - Health Check Path (v *Advanced*): `/api/health`
-4. Ko se objava konča, odpri `https://<ime>.onrender.com/api/health`; vrniti mora `{"ok":true}`.
-5. V aplikaciji v datoteko `.env` (v korenu projekta) vpiši `EXPO_PUBLIC_API_URL=https://<ime>.onrender.com` in znova zaženi `npx expo start`.
+4. Ko se objava konča, odpri `https://qracun-api.onrender.com/api/health` (ime pred `.onrender.com` je *Name* iz 3. koraka); vrniti mora `{"ok":true}`.
+5. V aplikaciji v datoteko `.env` (v korenu projekta) vpiši `EXPO_PUBLIC_API_URL=https://qracun-api.onrender.com` in znova zaženi `npx expo start`.
 
 Render ob vsakem pushu na `main` sam znova objavi strežnik.
 

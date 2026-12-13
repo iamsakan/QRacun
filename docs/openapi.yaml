@@ -8,7 +8,7 @@ info:
     Vse zahteve in odgovori so v JSON. Napake imajo obliko {"error": "besedilo"}.
 servers:
   - url: https://qracun-api.onrender.com
-    description: Render (zamenjaj z dejanskim naslovom)
+    description: Objavljeni strežnik na Renderju
   - url: http://localhost:3000
     description: Lokalni razvoj
 paths:
