@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { authRouter } from './auth.js';
+import { syncRouter } from './sync.js';
 
 // Sestavi aplikacijo Express. Loceno od zagona, da jo lahko uporabijo testi.
 export function createApp() {
@@ -14,6 +15,7 @@ export function createApp() {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
 
   app.use('/api/auth', authRouter);
+  app.use('/api/sync', syncRouter);
 
   app.use((req, res) => res.status(404).json({ error: 'Ta naslov ne obstaja.' }));
 

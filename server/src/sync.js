@@ -6,20 +6,57 @@ import { checkCustomer, checkInvoice, checkProfile } from './validate.js';
 
 // Sinhronizacija med aplikacijo in streznikom.
 //
-// Aplikacija poslje zapise, ki jih je spremenila od zadnje sinhronizacije.
+// Aplikacija poslje:
+//   since   - najvecja stevilka spremembe (version), ki jo ze ima
+//   changes - zapise, ki jih je spremenila od zadnje sinhronizacije
 // Streznik vsak zapis shrani, ce je novejsi od shranjenega (pravilo
-// "zadnja sprememba zmaga", primerja se updatedAt). Vsak shranjen zapis
-// dobi naslednjo stevilko spremembe (version).
+// "zadnja sprememba zmaga", primerja se updatedAt), in vrne vse zapise,
+// ki so se na strezniku spremenili po "since", ter nov cursor.
 
 export const syncRouter = express.Router();
 
+// Vrstica iz baze -> oblika, ki jo uporablja aplikacija.
+function customerOut(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    city: row.city,
+    taxNumber: row.tax_number,
+    email: row.email,
+    deleted: row.deleted,
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+function invoiceOut(row) {
+  return {
+    id: row.id,
+    number: row.number,
+    customerId: row.customer_id,
+    issueDate: row.issue_date,
+    serviceDate: row.service_date,
+    dueDate: row.due_date,
+    paidDate: row.paid_date,
+    vatRate: row.vat_rate,
+    note: row.note,
+    items: row.items,
+    deleted: row.deleted,
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
 syncRouter.post('/', requireAuth, async (req, res) => {
+  const since = req.body?.since ?? 0;
   const changes = req.body?.changes ?? {};
   const customers = changes.customers ?? [];
   const invoices = changes.invoices ?? [];
   const profile = changes.profile ?? null;
 
   // Preverjanje vhoda. Ce je karkoli narobe, ne shranimo nicesar.
+  if (!Number.isInteger(since) || since < 0) {
+    return res.status(400).json({ error: 'Neveljaven since.' });
+  }
   if (!Array.isArray(customers) || !Array.isArray(invoices) || customers.length + invoices.length > 2000) {
     return res.status(400).json({ error: 'Neveljaven seznam sprememb.' });
   }
@@ -32,9 +69,9 @@ syncRouter.post('/', requireAuth, async (req, res) => {
   }
 
   const userId = req.userId;
-  await transaction(async (db) => {
-    // Zapisi iz aplikacije. "WHERE ... < EXCLUDED.updated_at" pomeni:
-    // obstojeci zapis posodobimo samo, ce je poslani novejsi.
+  const result = await transaction(async (db) => {
+    // 1. Zapisi iz aplikacije. "WHERE ... < EXCLUDED.updated_at" pomeni:
+    //    obstojeci zapis posodobimo samo, ce je poslani novejsi.
     for (const c of customers) {
       await db.query(
         `INSERT INTO customers (user_id, id, name, address, city, tax_number, email, deleted, updated_at, version)
@@ -74,7 +111,44 @@ syncRouter.post('/', requireAuth, async (req, res) => {
         [userId, JSON.stringify(profile.data), profile.updatedAt]
       );
     }
+
+    // 2. Spremembe za aplikacijo: vse, kar je novejse od "since", in vsi poslani
+    //    zapisi (ce jih streznik ni sprejel, ker je imel novejse, aplikacija dobi te).
+    const customerIds = customers.map((c) => c.id);
+    const invoiceIds = invoices.map((i) => i.id);
+    const customerRows = await db.query(
+      'SELECT * FROM customers WHERE user_id = $1 AND (version > $2 OR id = ANY($3)) ORDER BY version',
+      [userId, since, customerIds]
+    );
+    const invoiceRows = await db.query(
+      'SELECT * FROM invoices WHERE user_id = $1 AND (version > $2 OR id = ANY($3)) ORDER BY version',
+      [userId, since, invoiceIds]
+    );
+    const profileRow = await db.query(
+      'SELECT * FROM profiles WHERE user_id = $1 AND (version > $2 OR $3::boolean)',
+      [userId, since, Boolean(profile)]
+    );
+
+    // 3. Nov cursor: najvecja stevilka spremembe med vsemi zapisi uporabnika.
+    const max = await db.query(
+      `SELECT GREATEST(
+         (SELECT COALESCE(MAX(version), 0) FROM customers WHERE user_id = $1),
+         (SELECT COALESCE(MAX(version), 0) FROM invoices WHERE user_id = $1),
+         (SELECT COALESCE(MAX(version), 0) FROM profiles WHERE user_id = $1)
+       ) AS cursor`,
+      [userId]
+    );
+
+    const p = profileRow.rows[0];
+    return {
+      cursor: max.rows[0].cursor,
+      changes: {
+        profile: p ? { data: p.data, updatedAt: p.updated_at.toISOString() } : null,
+        customers: customerRows.rows.map(customerOut),
+        invoices: invoiceRows.rows.map(invoiceOut),
+      },
+    };
   });
 
-  res.status(204).end();
+  res.json(result);
 });
