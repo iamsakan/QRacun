@@ -8,6 +8,14 @@ export function isText(value, maxLength) {
   return typeof value === 'string' && value.length <= maxLength;
 }
 
+// Datum "2026-11-20". Ce datum ne obstaja (npr. "2026-02-30"), ga Date premakne
+// na drug dan ali vrne neveljaven datum, zato se niz ne ujema vec.
+function isDate(value) {
+  if (typeof value !== 'string' || !DATE.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function isTimestamp(value) {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value));
 }
@@ -42,9 +50,9 @@ export function checkInvoice(inv) {
   if (!isText(inv.number, 20) || inv.number === '') return 'Neveljavna številka računa.';
   if (!isText(inv.customerId, 64) || inv.customerId === '') return 'Neveljavna stranka računa.';
   for (const field of ['issueDate', 'serviceDate', 'dueDate']) {
-    if (!DATE.test(inv[field] ?? '')) return `Neveljaven datum ${field}.`;
+    if (!isDate(inv[field])) return `Neveljaven datum ${field}.`;
   }
-  if (inv.paidDate !== null && !DATE.test(inv.paidDate ?? '')) return 'Neveljaven datum plačila.';
+  if (inv.paidDate !== null && !isDate(inv.paidDate)) return 'Neveljaven datum plačila.';
   if (typeof inv.vatRate !== 'number' || inv.vatRate < 0 || inv.vatRate > 100) return 'Neveljavna stopnja DDV.';
   if (!isText(inv.note, 1000)) return 'Neveljavna opomba.';
   if (!Array.isArray(inv.items) || inv.items.length > 200) return 'Neveljaven seznam postavk.';
