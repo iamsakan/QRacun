@@ -1,0 +1,25 @@
+# Knjižnice
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Nativni projekti (nastanejo z "npx expo prebuild")
+/android
+/ios
+
+# Skrivnosti in lokalne nastavitve
+.env
+.env.test
+.env*.local
+
+# Testi
+coverage/
+
+# Sistem in urejevalniki
+.DS_Store
+Thumbs.db
+*.log
