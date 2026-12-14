@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "QRačun",
+    "slug": "qracun",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "si.qracun.app"
+    },
+    "android": {
+      "package": "si.qracun.app"
+    },
+    "plugins": [
+      "expo-status-bar",
+      "@react-native-community/datetimepicker",
+      "expo-sqlite",
+      "expo-sharing",
+      "expo-secure-store"
+    ]
+  }
+}
