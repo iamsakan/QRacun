@@ -38,6 +38,15 @@ const ICONS = {
     ),
     outline: <Path d="M4 20h16M7 16v-4M12 16V7M17 16v-7" />,
   },
+  calendar: {
+    fill: <Rect x="3.5" y="5" width="17" height="15" rx="2.5" />,
+    outline: (
+      <>
+        <Rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+        <Path d="M8 3v4M16 3v4M3.5 10h17M8 14h2M14 14h2M8 17h2" />
+      </>
+    ),
+  },
   settings: {
     fill: <Circle cx="12" cy="12" r="5" />,
     outline: (

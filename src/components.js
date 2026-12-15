@@ -1,9 +1,12 @@
 // Skupni gradniki, ki jih uporabljajo vsi zasloni.
 // Oblika je prilagojena delu na terenu: močni robovi, velike površine za dotik (NFR-11).
 
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { formatDate, parseIsoDate, toIsoDate } from './format';
+import { Icon } from './icons';
 import { colors, fonts, radius, spacing } from './theme';
 
 // Gumb. variant: 'primary' (poln indigo), 'secondary' (obrobljen) ali 'danger' (rdeč).
@@ -56,6 +59,66 @@ export function Field({ label, required = false, error, style, ...inputProps }) 
         {...inputProps}
       />
       {error ? <Text style={field.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+// Izbira datuma. value in onChange uporabljata obliko LLLL-MM-DD, prikazan je DD.MM.LLLL.
+// Na Androidu se odpre sistemsko okno s koledarjem, na iOS koledar v spodnjem oknu.
+export function DateField({ label, value, onChange, error }) {
+  const [iosOpen, setIosOpen] = useState(false);
+
+  function open() {
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: parseIsoDate(value),
+        mode: 'date',
+        firstDayOfWeek: 1, // ponedeljek
+        onValueChange: (event, date) => onChange(toIsoDate(date)),
+      });
+    } else {
+      setIosOpen(true);
+    }
+  }
+
+  function pickIos(event, date) {
+    setIosOpen(false);
+    onChange(toIsoDate(date));
+  }
+
+  return (
+    <View style={field.wrap}>
+      <Text style={field.label}>{label}</Text>
+      <Pressable
+        onPress={open}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${formatDate(value)}`}
+        style={({ pressed }) => [field.input, date.box, error && field.invalid, pressed && date.pressed]}
+      >
+        <Text style={date.text}>{formatDate(value)}</Text>
+        <Icon name="calendar" color={colors.primary} size={22} />
+      </Pressable>
+      {error ? <Text style={field.error}>{error}</Text> : null}
+
+      {Platform.OS === 'ios' && (
+        <Modal visible={iosOpen} transparent animationType="slide" onRequestClose={() => setIosOpen(false)}>
+          {/* Tap na zatemnjeno ozadje zapre okno. */}
+          <Pressable style={date.backdrop} onPress={() => setIosOpen(false)} accessibilityLabel="Zapri" />
+          <View style={date.sheet}>
+            <Text style={styles.sectionTitle}>{label}</Text>
+            <DateTimePicker
+              value={parseIsoDate(value)}
+              mode="date"
+              display="inline"
+              locale="sl-SI"
+              themeVariant="light"
+              accentColor={colors.primary}
+              onValueChange={pickIos}
+            />
+            <Button title="Prekliči" variant="secondary" onPress={() => setIosOpen(false)} />
+          </View>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -148,6 +211,20 @@ const field = StyleSheet.create({
   focused: { borderColor: colors.primary, borderWidth: 2 },
   invalid: { borderColor: colors.danger, borderWidth: 2 },
   error: { fontFamily: fonts.semibold, fontSize: 13, color: colors.danger, marginTop: 6 },
+});
+
+const date = StyleSheet.create({
+  box: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pressed: { borderColor: colors.primary },
+  text: { fontFamily: fonts.medium, fontSize: 16, color: colors.text },
+  backdrop: { flex: 1, backgroundColor: 'rgba(22, 24, 39, 0.4)' },
+  sheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: spacing,
+    paddingBottom: 34, // prostor nad sistemsko vrstico na dnu iPhona
+  },
 });
 
 const chip = StyleSheet.create({
