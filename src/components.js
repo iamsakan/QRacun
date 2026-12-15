@@ -7,6 +7,7 @@ import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, TextIn
 
 import { formatDate, parseIsoDate, toIsoDate } from './format';
 import { Icon } from './icons';
+import { STATUS_LABELS } from './invoice';
 import { colors, fonts, radius, spacing } from './theme';
 
 // Gumb. variant: 'primary' (poln indigo), 'secondary' (obrobljen) ali 'danger' (rdeč).
@@ -139,6 +140,16 @@ export function Chip({ label, selected = false, onPress }) {
   );
 }
 
+// Oznaka stanja računa. status je rezultat invoiceStatus(): 'open', 'overdue' ali 'paid'.
+// Poleg barve ima vedno tudi besedilo, da stanje ni označeno samo z barvo (NFR-12).
+export function StatusChip({ status }) {
+  return (
+    <View style={[statusStyle.base, statusStyle[status]]}>
+      <Text style={[statusStyle.text, statusStyle[`${status}Text`]]}>{STATUS_LABELS[status]}</Text>
+    </View>
+  );
+}
+
 // Bela kartica z robom, ki združi sorodne podatke.
 export function Card({ children, style }) {
   return <View style={[card.base, style]}>{children}</View>;
@@ -240,6 +251,17 @@ const chip = StyleSheet.create({
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
   text: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
   selectedText: { color: colors.onPrimary },
+});
+
+const statusStyle = StyleSheet.create({
+  base: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  text: { fontFamily: fonts.bold, fontSize: 12 },
+  open: { backgroundColor: colors.openBg },
+  openText: { color: colors.open },
+  overdue: { backgroundColor: colors.overdueBg },
+  overdueText: { color: colors.overdue },
+  paid: { backgroundColor: colors.paidBg },
+  paidText: { color: colors.paid },
 });
 
 const card = StyleSheet.create({
