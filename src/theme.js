@@ -3,7 +3,8 @@
 export const colors = {
   background: '#F5F6FA', // ozadje zaslonov
   card: '#FFFFFF', // kartice, vnosna polja, spodnja vrstica
-  border: '#E3E6EF',
+  border: '#E3E6EF', // ločilne črte in robovi kartic
+  borderStrong: '#8A91A3', // rob vnosnih polj in gumbov: kontrast 3 : 1 za delo na soncu (WCAG 1.4.11)
   text: '#161827',
   muted: '#687083', // manj pomembno besedilo
 
