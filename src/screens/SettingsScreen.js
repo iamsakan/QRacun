@@ -1,13 +1,19 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { Button, Field, styles } from '../components';
+import { Button, Card, Chip, Field, styles } from '../components';
+import { formatNumber } from '../format';
+import { VAT_EXEMPT_NOTE } from '../invoice';
 import { EMPTY_PROFILE, getProfile, saveProfile } from '../db';
 import { colors, fonts } from '../theme';
 import { isValidSlovenianIban, normalizeIban, slovenianIbanDigits } from '../upnQr';
 
 const REQUIRED = ['name', 'address', 'city', 'taxNumber', 'iban'];
+
+// Stopnje DDV v Sloveniji (splošna in znižani) in privzeti roki plačila (6.1).
+const VAT_RATES = [22, 9.5, 5];
+const DUE_DAYS = [8, 15, 30, 60];
 
 // Preveri vnos in vrne napake po poljih, npr. { iban: 'IBAN ni veljaven slovenski IBAN.' }.
 // Prazen objekt pomeni, da je vse v redu. V profile.iban so samo števke za »SI56«.
@@ -135,6 +141,58 @@ export default function SettingsScreen() {
         maxLength={200}
       />
 
+      <Text style={styles.sectionTitle}>DDV in plačilo</Text>
+      <Card>
+        {/* Cela vrstica je gumb, da je površina za dotik večja od samega stikala (NFR-11). */}
+        <Pressable
+          style={local.switchRow}
+          onPress={() => change('vatPayer', !profile.vatPayer)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: profile.vatPayer }}
+        >
+          <Text style={local.switchLabel}>Zavezanec za DDV</Text>
+          <Switch
+            value={profile.vatPayer}
+            onValueChange={(v) => change('vatPayer', v)}
+            trackColor={{ false: colors.borderStrong, true: colors.primary }}
+            thumbColor={colors.card}
+            accessibilityLabel="Zavezanec za DDV"
+          />
+        </Pressable>
+
+        {profile.vatPayer ? (
+          <View style={local.group}>
+            <Text style={local.groupLabel}>Stopnja DDV</Text>
+            <View style={styles.chips}>
+              {VAT_RATES.map((rate) => (
+                <Chip
+                  key={rate}
+                  label={`${formatNumber(rate)} %`}
+                  selected={profile.vatRate === rate}
+                  onPress={() => change('vatRate', rate)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : (
+          <Text style={[styles.muted, local.group]}>Na računu bo izpisano: {VAT_EXEMPT_NOTE}</Text>
+        )}
+
+        <View style={local.group}>
+          <Text style={local.groupLabel}>Privzeti rok plačila</Text>
+          <View style={styles.chips}>
+            {DUE_DAYS.map((days) => (
+              <Chip
+                key={days}
+                label={`${days} dni`}
+                selected={profile.defaultDueDays === days}
+                onPress={() => change('defaultDueDays', days)}
+              />
+            ))}
+          </View>
+        </View>
+      </Card>
+
       <Button title="Shrani nastavitve" onPress={save} loading={saving} style={local.saveButton} />
       {hasErrors && <Text style={[styles.error, local.center]}>Popravi označena polja.</Text>}
       {message ? <Text style={local.success}>{message}</Text> : null}
@@ -144,6 +202,10 @@ export default function SettingsScreen() {
 
 const local = StyleSheet.create({
   saveButton: { marginTop: 8 },
+  switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  switchLabel: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
+  group: { marginTop: 14 },
+  groupLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, marginBottom: 10 },
   success: { fontFamily: fonts.semibold, fontSize: 15, color: colors.paid, textAlign: 'center' },
   center: { textAlign: 'center' },
 });
