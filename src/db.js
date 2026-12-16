@@ -10,6 +10,8 @@
 import { randomUUID } from 'expo-crypto';
 import * as SQLite from 'expo-sqlite';
 
+import { nextInvoiceNumber } from './invoice';
+
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
 
@@ -239,5 +241,119 @@ export async function deleteCustomer(id) {
   if (count > 0) throw new Error(CUSTOMER_HAS_INVOICES);
 
   await db.runAsync('UPDATE customers SET deleted = 1, updatedAt = ?, dirty = 1 WHERE id = ?', now(), id);
+  notifyChange();
+}
+
+// ---------- Računi ----------
+
+function rowToInvoice(row) {
+  return {
+    id: row.id,
+    number: row.number,
+    customerId: row.customerId,
+    issueDate: row.issueDate,
+    serviceDate: row.serviceDate,
+    dueDate: row.dueDate,
+    paidDate: row.paidDate, // null pomeni neplačan
+    vatRate: row.vatRate,
+    note: row.note,
+    items: JSON.parse(row.items), // postavke so v bazi shranjene kot besedilo JSON
+  };
+}
+
+// Postavka v obliki, ki jo sprejme strežnik: opis, količina, enota (privzeto »kos«) in cena.
+function cleanItem(item) {
+  return {
+    description: text(item.description),
+    quantity: Number(item.quantity),
+    unit: text(item.unit) || 'kos',
+    price: Number(item.price),
+  };
+}
+
+// Primerja številki računov kot števili, da je 2026-1000 za 2026-999.
+function compareNumbers(a, b) {
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+// Vsi neizbrisani računi z imenom stranke, najnovejši prvi.
+export async function listInvoices() {
+  const db = await getDb();
+  const rows = await db.getAllAsync(
+    `SELECT i.*, c.name AS customerName
+     FROM invoices i
+     LEFT JOIN customers c ON c.id = i.customerId
+     WHERE i.deleted = 0`
+  );
+  return rows
+    .map((row) => ({ ...rowToInvoice(row), customerName: row.customerName ?? '' }))
+    .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || compareNumbers(b.number, a.number));
+}
+
+// En račun ali null, če ne obstaja ali je izbrisan.
+export async function getInvoice(id) {
+  const db = await getDb();
+  const row = await db.getFirstAsync('SELECT * FROM invoices WHERE id = ? AND deleted = 0', id);
+  return row ? rowToInvoice(row) : null;
+}
+
+// Številka, ki jo bo dobil nov račun s tem datumom izdaje (8.6.3).
+// Upoštevajo se samo neizbrisani računi, zato izbrisana zadnja številka pride ponovno na vrsto.
+export async function nextNumberFor(issueDate) {
+  const db = await getDb();
+  const rows = await db.getAllAsync('SELECT number FROM invoices WHERE deleted = 0');
+  return nextInvoiceNumber(
+    rows.map((row) => row.number),
+    issueDate.slice(0, 4)
+  );
+}
+
+// Shrani nov račun (brez id) ali spremembo obstoječega. Vrne id računa.
+// Pri spremembi ostanejo številka, stopnja DDV in datum plačila nespremenjeni:
+// številka se ne sme spremeniti (8.6.3), DDV velja ob izdaji (6.1), plačilo spreminja setInvoicePaid.
+export async function saveInvoice(invoice) {
+  const db = await getDb();
+  const id = invoice.id ?? newId();
+  const number = invoice.id ? '' : await nextNumberFor(invoice.issueDate);
+  await db.runAsync(
+    `INSERT INTO invoices (id, number, customerId, issueDate, serviceDate, dueDate, paidDate,
+       vatRate, note, items, deleted, updatedAt, dirty)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, 1)
+     ON CONFLICT (id) DO UPDATE SET
+       customerId = excluded.customerId, issueDate = excluded.issueDate,
+       serviceDate = excluded.serviceDate, dueDate = excluded.dueDate,
+       note = excluded.note, items = excluded.items,
+       updatedAt = excluded.updatedAt, dirty = 1`,
+    id,
+    number,
+    invoice.customerId,
+    invoice.issueDate,
+    invoice.serviceDate,
+    invoice.dueDate,
+    Number(invoice.vatRate),
+    text(invoice.note),
+    JSON.stringify(invoice.items.map(cleanItem)),
+    now()
+  );
+  notifyChange();
+  return id;
+}
+
+// Označi račun kot plačan (paidDate = 'LLLL-MM-DD') ali neplačan (paidDate = null).
+export async function setInvoicePaid(id, paidDate) {
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE invoices SET paidDate = ?, updatedAt = ?, dirty = 1 WHERE id = ?',
+    paidDate,
+    now(),
+    id
+  );
+  notifyChange();
+}
+
+// Izbriše račun (oznaka deleted, da se izbris prenese na strežnik).
+export async function deleteInvoice(id) {
+  const db = await getDb();
+  await db.runAsync('UPDATE invoices SET deleted = 1, updatedAt = ?, dirty = 1 WHERE id = ?', now(), id);
   notifyChange();
 }
