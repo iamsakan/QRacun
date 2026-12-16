@@ -21,6 +21,7 @@ import CustomersScreen from './src/screens/CustomersScreen';
 import InvoiceDetailScreen from './src/screens/InvoiceDetailScreen';
 import InvoiceEditScreen from './src/screens/InvoiceEditScreen';
 import InvoicesScreen from './src/screens/InvoicesScreen';
+import LoginScreen from './src/screens/LoginScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import StatsScreen from './src/screens/StatsScreen';
 import { loadSyncState, requestSync, syncNow } from './src/sync';
@@ -126,6 +127,7 @@ export default function App() {
           <Stack.Screen name="UrediRacun" component={InvoiceEditScreen} options={{ title: 'Nov račun' }} />
           <Stack.Screen name="Racun" component={InvoiceDetailScreen} options={{ title: 'Račun' }} />
           <Stack.Screen name="UrediStranko" component={CustomerEditScreen} options={{ title: 'Stranka' }} />
+          <Stack.Screen name="Prijava" component={LoginScreen} options={{ title: 'Prijava' }} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>
