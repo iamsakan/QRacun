@@ -83,6 +83,91 @@ function text(value) {
   return String(value ?? '').trim();
 }
 
+// ---------- Nastavitve (tabela settings: pari ključ in vrednost) ----------
+
+// Vrednost nastavitve kot besedilo ali null, če je ni.
+export async function getMeta(key) {
+  const db = await getDb();
+  const row = await db.getFirstAsync('SELECT value FROM settings WHERE key = ?', key);
+  return row ? row.value : null;
+}
+
+// Shrani nastavitev; null jo izbriše. Uporablja se tudi za pomožne vrednosti,
+// kot sta _cursor in _lastSync (sinhronizacija, B6).
+export async function setMeta(key, value) {
+  const db = await getDb();
+  if (value === null || value === undefined) {
+    await db.runAsync('DELETE FROM settings WHERE key = ?', key);
+  } else {
+    await db.runAsync(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+      key,
+      String(value)
+    );
+  }
+}
+
+// ---------- Podatki s.p. ----------
+
+// Podatki s.p., preden jih uporabnik vpiše. Oblika je enaka kot profile.data na strežniku
+// (docs/openapi.yaml): vatPayer je true/false, vatRate in defaultDueDays sta števili.
+export const EMPTY_PROFILE = {
+  name: '',
+  address: '',
+  city: '',
+  taxNumber: '',
+  regNumber: '',
+  iban: '',
+  email: '',
+  vatPayer: false,
+  vatRate: 22,
+  defaultDueDays: 15,
+};
+
+const PROFILE_KEYS = Object.keys(EMPTY_PROFILE);
+
+// Prebere podatke s.p. V tabeli so vse vrednosti besedilo, zato jih pretvorimo nazaj v prave tipe.
+export async function getProfile() {
+  const db = await getDb();
+  const rows = await db.getAllAsync(
+    `SELECT key, value FROM settings WHERE key IN (${PROFILE_KEYS.map(() => '?').join(', ')})`,
+    PROFILE_KEYS
+  );
+  const profile = { ...EMPTY_PROFILE };
+  for (const { key, value } of rows) {
+    if (key === 'vatPayer') profile.vatPayer = value === '1';
+    else if (key === 'vatRate' || key === 'defaultDueDays') profile[key] = Number(value);
+    else profile[key] = value;
+  }
+  return profile;
+}
+
+// Shrani podatke s.p. v eni transakciji in jih označi za pošiljanje na strežnik.
+export async function saveProfile(profile) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const key of PROFILE_KEYS) {
+      const value = profile[key] ?? EMPTY_PROFILE[key];
+      let stored;
+      if (key === 'vatPayer') stored = value ? '1' : '0';
+      else if (key === 'vatRate' || key === 'defaultDueDays') stored = String(value);
+      else stored = text(value);
+      await db.runAsync(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+        key,
+        stored
+      );
+    }
+    // Čas spremembe in oznaka »še ni na strežniku«, enako kot updatedAt in dirty pri strankah.
+    await db.runAsync(
+      `INSERT INTO settings (key, value) VALUES ('_profileUpdatedAt', ?), ('_profileDirty', '1')
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      now()
+    );
+  });
+  notifyChange();
+}
+
 // ---------- Stranke ----------
 
 export const CUSTOMER_HAS_INVOICES = 'Stranka ima račune, zato je ni mogoče izbrisati.';
