@@ -1,11 +1,12 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button, Card, Chip, Field, styles } from '../components';
-import { formatNumber } from '../format';
+import { formatDateTime, formatNumber } from '../format';
 import { VAT_EXEMPT_NOTE } from '../invoice';
 import { EMPTY_PROFILE, getProfile, saveProfile } from '../db';
+import { getSyncState, getToken, getUserEmail, hasUnsyncedChanges, logout, subscribeSync, syncNow } from '../sync';
 import { colors, fonts } from '../theme';
 import { isValidSlovenianIban, normalizeIban, slovenianIbanDigits } from '../upnQr';
 
@@ -28,25 +29,116 @@ function validate(profile) {
   return errors;
 }
 
-// Nastavitve: podatki s.p., ki se izpišejo na vsakem računu in v kodi UPN QR (US-01).
-export default function SettingsScreen() {
+// E-pošta prijavljenega uporabnika ali null. Brez žetona uporabnik ni prijavljen,
+// čeprav je e-pošta še v bazi (po poteku prijave).
+async function getLoggedInEmail() {
+  return (await getToken()) ? getUserEmail() : null;
+}
+
+// Razdelek »Račun in sinhronizacija« (US-13, US-14).
+// onSync se pokliče po vsaki sinhronizaciji, onLogout po odjavi, da obrazec pokaže podatke iz baze.
+function SyncSection({ navigation, onSync, onLogout }) {
+  const [email, setEmail] = useState(undefined); // undefined: še ni prebrano iz baze
+  const [sync, setSync] = useState(getSyncState);
+
+  // Ob vsakem prikazu zaslona, npr. po vrnitvi s prijave.
+  useFocusEffect(
+    useCallback(() => {
+      getLoggedInEmail().then(setEmail);
+    }, [])
+  );
+
+  // Ko se sinhronizacija začne ali konča. Če je žeton potekel, uporabnik ni več prijavljen.
+  useEffect(
+    () =>
+      subscribeSync((state) => {
+        setSync(state);
+        if (!state.syncing) {
+          getLoggedInEmail().then(setEmail);
+          onSync();
+        }
+      }),
+    [onSync]
+  );
+
+  async function confirmLogout() {
+    const text = (await hasUnsyncedChanges())
+      ? 'Nekatere spremembe še niso na strežniku in bodo izgubljene. Podatki na tej napravi bodo izbrisani.'
+      : 'Podatki na tej napravi bodo izbrisani, na strežniku ostanejo.';
+    Alert.alert('Odjava', text, [
+      { text: 'Prekliči', style: 'cancel' },
+      { text: 'Odjava', style: 'destructive', onPress: () => logout().then(onLogout) },
+    ]);
+  }
+
+  if (email === undefined) return null;
+
+  let status = 'Sinhronizacije še ni bilo.';
+  if (sync.syncing) status = 'Sinhroniziram ...';
+  else if (sync.lastSync) status = `Zadnja sinhronizacija: ${formatDateTime(sync.lastSync)}`;
+
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Račun in sinhronizacija</Text>
+      <Card>
+        {email ? (
+          <>
+            <Text style={styles.text}>Prijavljen kot {email}</Text>
+            <Text style={styles.muted}>{status}</Text>
+          </>
+        ) : (
+          <Text style={styles.muted}>
+            Brez prijave so podatki samo na tem telefonu. S prijavo se shranijo tudi na strežnik.
+          </Text>
+        )}
+        {sync.error ? <Text style={[styles.error, local.syncError]}>{sync.error}</Text> : null}
+
+        <View style={local.syncButtons}>
+          {email ? (
+            <>
+              <Button title="Sinhroniziraj zdaj" variant="secondary" onPress={syncNow} disabled={sync.syncing} />
+              <Button title="Odjava" variant="danger" onPress={confirmLogout} />
+            </>
+          ) : (
+            <Button title="Prijava ali nov račun" onPress={() => navigation.navigate('Prijava')} />
+          )}
+        </View>
+      </Card>
+    </>
+  );
+}
+
+// Nastavitve: prijava ter podatki s.p., ki se izpišejo na vsakem računu in v kodi UPN QR (US-01).
+export default function SettingsScreen({ navigation }) {
   const [profile, setProfile] = useState(EMPTY_PROFILE);
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Ob vsakem prikazu zaslona preberemo shranjene podatke (npr. po uvozu ali sinhronizaciji).
+  // Ali je v obrazcu vnos, ki še ni shranjen.
+  const edited = useRef(false);
+
+  // Prebere shranjene podatke v obrazec. Neshranjenega vnosa ne prepiše, ker se sinhronizacija
+  // lahko konča, medtem ko uporabnik tipka.
   // Pri IBAN pokažemo samo števke, ker je »SI56« izpisan pred poljem.
-  useFocusEffect(
-    useCallback(() => {
-      getProfile().then((saved) => setProfile({ ...saved, iban: slovenianIbanDigits(saved.iban) }));
-      setErrors({});
-      setMessage('');
-    }, [])
-  );
+  const loadProfile = useCallback(async () => {
+    const saved = await getProfile();
+    if (!edited.current) setProfile({ ...saved, iban: slovenianIbanDigits(saved.iban) });
+  }, []);
+
+  const resetForm = useCallback(() => {
+    edited.current = false;
+    loadProfile();
+    setErrors({});
+    setMessage('');
+  }, [loadProfile]);
+
+  // Ob vsakem prikazu zaslona preberemo shranjene podatke (npr. po uvozu ali sinhronizaciji).
+  useFocusEffect(resetForm);
 
   // Spremeni eno polje; napaka pri tem polju in sporočilo »shranjeno« izgineta.
   function change(key, value) {
+    edited.current = true;
     setProfile((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
     setMessage('');
@@ -62,6 +154,7 @@ export default function SettingsScreen() {
     }
     setSaving(true);
     await saveProfile({ ...profile, iban: 'SI56' + normalizeIban(profile.iban) });
+    edited.current = false;
     setSaving(false);
     setMessage('Nastavitve shranjene.');
   }
@@ -75,7 +168,7 @@ export default function SettingsScreen() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      {/* Razdelek »Račun in sinhronizacija« doda Anel v koraku B7. */}
+      <SyncSection navigation={navigation} onSync={loadProfile} onLogout={resetForm} />
 
       <Text style={styles.sectionTitle}>Podatki s.p.</Text>
       <Field
@@ -201,6 +294,8 @@ export default function SettingsScreen() {
 }
 
 const local = StyleSheet.create({
+  syncError: { marginTop: 8 },
+  syncButtons: { marginTop: 14 },
   saveButton: { marginTop: 8 },
   switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   switchLabel: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
