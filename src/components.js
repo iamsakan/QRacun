@@ -37,8 +37,9 @@ export function Button({ title, onPress, variant = 'primary', disabled = false, 
 }
 
 // Vnosno polje z oznako nad njim in sporočilom o napaki pod njim.
+// prefix je stalno besedilo pred vnosom, ki ga ni mogoče izbrisati (npr. »SI56« pri IBAN).
 // Vse ostale lastnosti (keyboardType, placeholder, multiline ...) gredo naprej v TextInput.
-export function Field({ label, required = false, error, style, ...inputProps }) {
+export function Field({ label, required = false, error, prefix, style, ...inputProps }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={[field.wrap, style]}>
@@ -46,19 +47,25 @@ export function Field({ label, required = false, error, style, ...inputProps }) 
         {label}
         {required && <Text style={field.star}> *</Text>}
       </Text>
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={colors.muted}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+      {/* Rob je na okvirju, da obkroži tudi prefix. */}
+      <View
         style={[
-          field.input,
-          inputProps.multiline && field.multiline,
+          field.box,
+          inputProps.multiline && field.multilineBox,
           focused && field.focused,
           error && field.invalid,
         ]}
-        {...inputProps}
-      />
+      >
+        {prefix ? <Text style={field.prefix}>{prefix}</Text> : null}
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={colors.muted}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[field.input, inputProps.multiline && field.multiline]}
+          {...inputProps}
+        />
+      </View>
       {error ? <Text style={field.error}>{error}</Text> : null}
     </View>
   );
@@ -94,7 +101,7 @@ export function DateField({ label, value, onChange, error }) {
         onPress={open}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${formatDate(value)}`}
-        style={({ pressed }) => [field.input, date.box, error && field.invalid, pressed && date.pressed]}
+        style={({ pressed }) => [field.box, date.box, error && field.invalid, pressed && date.pressed]}
       >
         <Text style={date.text}>{formatDate(value)}</Text>
         <Icon name="calendar" color={colors.primary} size={22} />
@@ -206,14 +213,22 @@ const field = StyleSheet.create({
   wrap: { marginBottom: 14 },
   label: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, marginBottom: 6 },
   star: { color: colors.danger },
-  input: {
+  box: {
     minHeight: 50,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: colors.borderStrong,
     backgroundColor: colors.card,
+  },
+  multilineBox: { alignItems: 'stretch' },
+  prefix: { paddingLeft: 14, fontFamily: fonts.semibold, fontSize: 16, color: colors.muted },
+  input: {
+    flex: 1,
+    minHeight: 47,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontFamily: fonts.medium,
     fontSize: 16,
     color: colors.text,
@@ -225,7 +240,7 @@ const field = StyleSheet.create({
 });
 
 const date = StyleSheet.create({
-  box: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  box: { justifyContent: 'space-between', paddingHorizontal: 14 },
   pressed: { borderColor: colors.primary },
   text: { fontFamily: fonts.medium, fontSize: 16, color: colors.text },
   backdrop: { flex: 1, backgroundColor: 'rgba(22, 24, 39, 0.4)' },

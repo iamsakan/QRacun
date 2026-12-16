@@ -21,7 +21,7 @@ import {
   nextInvoiceNumber,
   round2,
 } from '../src/invoice';
-import { formatIban, isValidSlovenianIban, normalizeIban } from '../src/upnQr';
+import { formatIban, isValidSlovenianIban, normalizeIban, slovenianIbanDigits } from '../src/upnQr';
 
 describe('oblikovanje', () => {
   test('znesek z decimalno vejico in piko za tisočice', () => {
@@ -131,4 +131,11 @@ test('preverjanje IBAN', () => {
 
   expect(normalizeIban(' si56 1910 0000 0123 438 ')).toBe('SI56191000000123438');
   expect(formatIban('SI56191000000123438')).toBe('SI56 1910 0000 0123 438');
+
+  // Vnos v polje, pred katerim je že izpisan »SI56«: tipkanje in lepljenje celega IBAN.
+  expect(slovenianIbanDigits('19100000')).toBe('1910 0000');
+  expect(slovenianIbanDigits('SI56 1910 0000 0123 438')).toBe('1910 0000 0123 438');
+  expect(slovenianIbanDigits('si56191000000123438')).toBe('1910 0000 0123 438');
+  expect(slovenianIbanDigits('1910 0000 0123 4389999')).toBe('1910 0000 0123 438');
+  expect(slovenianIbanDigits('')).toBe('');
 });

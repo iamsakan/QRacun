@@ -11,6 +11,16 @@ export function formatIban(iban) {
   return normalizeIban(iban).replace(/(.{4})(?=.)/g, '$1 ');
 }
 
+// Del IBAN za vnosno polje, v katerem je »SI56« že izpisan pred poljem.
+// Iz vpisanega ali prilepljenega besedila odstrani SI56 na začetku in vse, kar ni števka,
+// obdrži največ 15 števk in jih razdeli v skupine po 4: 'SI56 1910 0000 0123 438' -> '1910 0000 0123 438'.
+export function slovenianIbanDigits(input) {
+  let s = normalizeIban(input);
+  if (s.startsWith('SI56')) s = s.slice(4);
+  const digits = s.replace(/\D/g, '').slice(0, 15);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
 // Slovenski IBAN: 'SI56' + 15 števk in kontrolna vsota po mod 97 (ISO 13616).
 export function isValidSlovenianIban(iban) {
   const s = normalizeIban(iban);
