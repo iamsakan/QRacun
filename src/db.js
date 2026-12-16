@@ -144,29 +144,33 @@ export async function getProfile() {
   return profile;
 }
 
-// Shrani podatke s.p. v eni transakciji in jih označi za pošiljanje na strežnik.
+// Zapiše podatke s.p. kot besedilo in jih označi za pošiljanje na strežnik.
+// Kliče se znotraj transakcije (saveProfile, replaceAll).
+async function writeProfile(db, profile) {
+  for (const key of PROFILE_KEYS) {
+    const value = profile[key] ?? EMPTY_PROFILE[key];
+    let stored;
+    if (key === 'vatPayer') stored = value ? '1' : '0';
+    else if (key === 'vatRate' || key === 'defaultDueDays') stored = String(value);
+    else stored = text(value);
+    await db.runAsync(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+      key,
+      stored
+    );
+  }
+  // Čas spremembe in oznaka »še ni na strežniku«, enako kot updatedAt in dirty pri strankah.
+  await db.runAsync(
+    `INSERT INTO settings (key, value) VALUES ('_profileUpdatedAt', ?), ('_profileDirty', '1')
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    now()
+  );
+}
+
+// Shrani podatke s.p. v eni transakciji.
 export async function saveProfile(profile) {
   const db = await getDb();
-  await db.withTransactionAsync(async () => {
-    for (const key of PROFILE_KEYS) {
-      const value = profile[key] ?? EMPTY_PROFILE[key];
-      let stored;
-      if (key === 'vatPayer') stored = value ? '1' : '0';
-      else if (key === 'vatRate' || key === 'defaultDueDays') stored = String(value);
-      else stored = text(value);
-      await db.runAsync(
-        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
-        key,
-        stored
-      );
-    }
-    // Čas spremembe in oznaka »še ni na strežniku«, enako kot updatedAt in dirty pri strankah.
-    await db.runAsync(
-      `INSERT INTO settings (key, value) VALUES ('_profileUpdatedAt', ?), ('_profileDirty', '1')
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      now()
-    );
-  });
+  await db.withTransactionAsync(() => writeProfile(db, profile));
   notifyChange();
 }
 
@@ -355,5 +359,58 @@ export async function setInvoicePaid(id, paidDate) {
 export async function deleteInvoice(id) {
   const db = await getDb();
   await db.runAsync('UPDATE invoices SET deleted = 1, updatedAt = ?, dirty = 1 WHERE id = ?', now(), id);
+  notifyChange();
+}
+
+// ---------- Uvoz ----------
+
+// Zamenja vse podatke na napravi s podatki iz varnostne kopije (US-10, 8.2).
+// Vse poteka v eni transakciji: če kateri koli zapis ne gre v bazo, se ne spremeni nič (NFR-09).
+// Uvoženi zapisi obdržijo id-je iz kopije in dobijo nov updatedAt in dirty = 1, zato jih
+// sinhronizacija pošlje na strežnik kot najnovejše spremembe. _cursor se pobriše, da strežnik
+// ob naslednji sinhronizaciji vrne tudi zapise, ki jih v kopiji ni (6.2).
+export async function replaceAll(profile, customers, invoices) {
+  const db = await getDb();
+  const time = now();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM customers');
+    await db.runAsync('DELETE FROM invoices');
+    await db.runAsync("DELETE FROM settings WHERE key = '_cursor'");
+
+    await writeProfile(db, profile);
+
+    for (const c of customers) {
+      await db.runAsync(
+        `INSERT INTO customers (id, name, address, city, taxNumber, email, deleted, updatedAt, dirty)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`,
+        c.id,
+        text(c.name),
+        text(c.address),
+        text(c.city),
+        text(c.taxNumber),
+        text(c.email),
+        time
+      );
+    }
+
+    for (const inv of invoices) {
+      await db.runAsync(
+        `INSERT INTO invoices (id, number, customerId, issueDate, serviceDate, dueDate, paidDate,
+           vatRate, note, items, deleted, updatedAt, dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1)`,
+        inv.id,
+        inv.number,
+        inv.customerId,
+        inv.issueDate,
+        inv.serviceDate,
+        inv.dueDate,
+        inv.paidDate ?? null,
+        Number(inv.vatRate),
+        text(inv.note),
+        JSON.stringify(inv.items.map(cleanItem)),
+        time
+      );
+    }
+  });
   notifyChange();
 }
