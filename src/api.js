@@ -46,7 +46,8 @@ export async function apiRequest(method, path, body, token) {
     data = null;
   }
   if (!response.ok) {
-    throw new ApiError(data?.error ?? `Napaka strežnika (${response.status}).`, response.status);
+    // Brez našega sporočila odgovori npr. Render, kadar strežnik ni na voljo (502, 503).
+    throw new ApiError(data?.error ?? 'Napaka na strežniku.', response.status);
   }
   return data;
 }
