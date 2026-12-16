@@ -10,9 +10,11 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { setChangeListener } from './src/db';
 import { Icon } from './src/icons';
 import CustomerEditScreen from './src/screens/CustomerEditScreen';
 import CustomersScreen from './src/screens/CustomersScreen';
@@ -21,6 +23,7 @@ import InvoiceEditScreen from './src/screens/InvoiceEditScreen';
 import InvoicesScreen from './src/screens/InvoicesScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import StatsScreen from './src/screens/StatsScreen';
+import { loadSyncState, requestSync, syncNow } from './src/sync';
 import { colors, fonts } from './src/theme';
 
 const Tab = createBottomTabNavigator();
@@ -87,6 +90,20 @@ export default function App() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
+
+  // Sinhronizacija (8.4): ob zagonu, ko se aplikacija vrne v ospredje, in 2 s po vsaki spremembi.
+  // Brez prijave syncNow ne naredi nič.
+  useEffect(() => {
+    setChangeListener(requestSync);
+    loadSyncState().then(syncNow);
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active') syncNow();
+    });
+    return () => {
+      setChangeListener(null);
+      subscription.remove();
+    };
+  }, []);
 
   // Dokler se pisava ne naloži, ne prikažemo ničesar (traja delček sekunde).
   if (!fontsLoaded) return null;
