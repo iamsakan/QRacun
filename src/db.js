@@ -77,9 +77,17 @@ export function now() {
   return new Date().toISOString();
 }
 
-// Pokliče se po vsaki spremembi podatkov. Zaenkrat ne naredi nič;
-// v koraku B6 bo sprožila sinhronizacijo.
-function notifyChange() {}
+// Funkcija, ki se pokliče po vsaki spremembi podatkov. App.js tu nastavi sinhronizacijo,
+// zato db.js ne potrebuje uvoza sync.js.
+let changeListener = null;
+
+export function setChangeListener(listener) {
+  changeListener = listener;
+}
+
+function notifyChange() {
+  if (changeListener) changeListener();
+}
 
 function text(value) {
   return String(value ?? '').trim();
@@ -360,6 +368,116 @@ export async function deleteInvoice(id) {
   const db = await getDb();
   await db.runAsync('UPDATE invoices SET deleted = 1, updatedAt = ?, dirty = 1 WHERE id = ?', now(), id);
   notifyChange();
+}
+
+// ---------- Sinhronizacija (8.6.5) ----------
+
+// Vse spremembe, ki še niso na strežniku, v obliki za POST /api/sync (docs/openapi.yaml).
+export async function getDirtyChanges() {
+  const db = await getDb();
+  const customers = await db.getAllAsync('SELECT * FROM customers WHERE dirty = 1');
+  const invoices = await db.getAllAsync('SELECT * FROM invoices WHERE dirty = 1');
+
+  let profile = null; // null pomeni, da se podatki s.p. niso spremenili
+  if ((await getMeta('_profileDirty')) === '1') {
+    profile = { data: await getProfile(), updatedAt: await getMeta('_profileUpdatedAt') };
+  }
+
+  return {
+    profile,
+    customers: customers.map((row) => ({
+      ...rowToCustomer(row),
+      deleted: row.deleted === 1,
+      updatedAt: row.updatedAt,
+    })),
+    invoices: invoices.map((row) => ({
+      ...rowToInvoice(row),
+      deleted: row.deleted === 1,
+      updatedAt: row.updatedAt,
+    })),
+  };
+}
+
+// Zapiše spremembe s strežnika in jim počisti oznako dirty. sent so spremembe, ki smo jih poslali.
+// Zapisa, ki ga je uporabnik spremenil med sinhronizacijo, ne prepišemo: njegov updatedAt ni več
+// enak poslanemu, zato ostane dirty in gre na strežnik naslednjič. To preveri pogoj WHERE.
+export async function applyServerChanges(server, sent) {
+  const db = await getDb();
+
+  // Za vsak poslan zapis: id -> updatedAt ob pošiljanju.
+  const sentCustomers = new Map(sent.customers.map((c) => [c.id, c.updatedAt]));
+  const sentInvoices = new Map(sent.invoices.map((inv) => [inv.id, inv.updatedAt]));
+
+  await db.withTransactionAsync(async () => {
+    for (const c of server.customers) {
+      await db.runAsync(
+        `INSERT INTO customers (id, name, address, city, taxNumber, email, deleted, updatedAt, dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT (id) DO UPDATE SET
+           name = excluded.name, address = excluded.address, city = excluded.city,
+           taxNumber = excluded.taxNumber, email = excluded.email,
+           deleted = excluded.deleted, updatedAt = excluded.updatedAt, dirty = 0
+         WHERE customers.dirty = 0 OR customers.updatedAt = ?`,
+        c.id,
+        c.name,
+        c.address,
+        c.city,
+        c.taxNumber,
+        c.email,
+        c.deleted ? 1 : 0,
+        c.updatedAt,
+        sentCustomers.get(c.id) ?? null
+      );
+    }
+
+    for (const inv of server.invoices) {
+      await db.runAsync(
+        `INSERT INTO invoices (id, number, customerId, issueDate, serviceDate, dueDate, paidDate,
+           vatRate, note, items, deleted, updatedAt, dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT (id) DO UPDATE SET
+           number = excluded.number, customerId = excluded.customerId, issueDate = excluded.issueDate,
+           serviceDate = excluded.serviceDate, dueDate = excluded.dueDate, paidDate = excluded.paidDate,
+           vatRate = excluded.vatRate, note = excluded.note, items = excluded.items,
+           deleted = excluded.deleted, updatedAt = excluded.updatedAt, dirty = 0
+         WHERE invoices.dirty = 0 OR invoices.updatedAt = ?`,
+        inv.id,
+        inv.number,
+        inv.customerId,
+        inv.issueDate,
+        inv.serviceDate,
+        inv.dueDate,
+        inv.paidDate,
+        inv.vatRate,
+        inv.note,
+        JSON.stringify(inv.items),
+        inv.deleted ? 1 : 0,
+        inv.updatedAt,
+        sentInvoices.get(inv.id) ?? null
+      );
+    }
+
+    if (server.profile) {
+      const dirty = (await getMeta('_profileDirty')) === '1';
+      const updatedAt = await getMeta('_profileUpdatedAt');
+      if (!dirty || updatedAt === sent.profile?.updatedAt) {
+        await writeProfile(db, server.profile.data);
+        // writeProfile podatke označi za pošiljanje; ti so s strežnika, zato oznako počistimo.
+        await setMeta('_profileUpdatedAt', server.profile.updatedAt);
+        await setMeta('_profileDirty', '0');
+      }
+    }
+  });
+}
+
+// Izbriše vse podatke na napravi (ob odjavi in ob prijavi v drug račun). Na strežniku ostanejo.
+export async function clearAllData() {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM customers');
+    await db.runAsync('DELETE FROM invoices');
+    await db.runAsync('DELETE FROM settings');
+  });
 }
 
 // ---------- Uvoz ----------
