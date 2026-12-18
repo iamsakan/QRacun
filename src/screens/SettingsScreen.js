@@ -2,6 +2,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { BACKUP_ERROR, exportBackup, exportCsv, importBackup, pickBackupFile } from '../backup';
 import { Button, Card, Chip, Field, FormScroll, styles } from '../components';
 import { formatDateTime, formatNumber } from '../format';
 import { VAT_EXEMPT_NOTE } from '../invoice';
@@ -103,6 +104,94 @@ function SyncSection({ navigation, onSync, onLogout }) {
             <Button title="Prijava ali nov račun" onPress={() => navigation.navigate('Prijava')} />
           )}
         </View>
+      </Card>
+    </>
+  );
+}
+
+// Razdelek »Podatki«: varnostna kopija (US-10) in izvoz za računovodjo (US-12).
+// onImported se pokliče po uspešnem uvozu, da obrazec pokaže uvožene podatke s.p.
+function DataSection({ onImported }) {
+  const [busy, setBusy] = useState(''); // kateri gumb trenutno dela: 'json', 'csv', 'import' ali ''
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  // Izvede izvoz in pokaže napako, če ne uspe. Zaprto okno za deljenje ni napaka.
+  async function runExport(kind, exportFn) {
+    setMessage('');
+    setError('');
+    setBusy(kind);
+    try {
+      await exportFn();
+    } catch (e) {
+      setError(`Izvoz ni uspel: ${e.message}`);
+    }
+    setBusy('');
+  }
+
+  // Izbira datoteke, potrditev in uvoz (8.2). Ob preklicu izbire se ne zgodi nič.
+  async function startImport() {
+    setMessage('');
+    setError('');
+    let text;
+    try {
+      text = await pickBackupFile();
+    } catch {
+      setError(BACKUP_ERROR);
+      return;
+    }
+    if (text === null) return;
+
+    Alert.alert('Uvozi podatke', 'Vsi podatki na tem telefonu bodo zamenjani s podatki iz kopije.', [
+      { text: 'Prekliči', style: 'cancel' },
+      { text: 'Uvozi', style: 'destructive', onPress: () => runImport(text) },
+    ]);
+  }
+
+  async function runImport(text) {
+    setBusy('import');
+    try {
+      await importBackup(text);
+      setMessage('Podatki uvoženi.');
+      onImported();
+    } catch {
+      // Neveljavna datoteka ali napaka pri zapisu: replaceAll v transakciji ne spremeni ničesar (NFR-09).
+      setError(BACKUP_ERROR);
+    }
+    setBusy('');
+  }
+
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Podatki</Text>
+      <Card>
+        <Text style={[styles.muted, local.dataText]}>
+          Varnostno kopijo shrani na varno mesto (npr. Drive ali e-pošta). Z njo podatke preneseš na nov telefon.
+        </Text>
+        <Button
+          title="Izvozi varnostno kopijo (JSON)"
+          variant="secondary"
+          onPress={() => runExport('json', exportBackup)}
+          loading={busy === 'json'}
+          disabled={busy !== ''}
+        />
+        <Button
+          title="Uvozi varnostno kopijo"
+          variant="secondary"
+          onPress={startImport}
+          loading={busy === 'import'}
+          disabled={busy !== ''}
+        />
+        <Button
+          title="Izvozi seznam računov (CSV)"
+          variant="secondary"
+          onPress={() => runExport('csv', exportCsv)}
+          loading={busy === 'csv'}
+          disabled={busy !== ''}
+          style={local.lastButton}
+        />
+        {message ? <Text style={[local.success, local.dataResult]}>{message}</Text> : null}
+        {error ? <Text style={[styles.error, local.dataResult]}>{error}</Text> : null}
       </Card>
     </>
   );
@@ -284,6 +373,8 @@ export default function SettingsScreen({ navigation }) {
       <Button title="Shrani nastavitve" onPress={save} loading={saving} style={local.saveButton} />
       {hasErrors && <Text style={[styles.error, local.center]}>Popravi označena polja.</Text>}
       {message ? <Text style={local.success}>{message}</Text> : null}
+
+      <DataSection onImported={resetForm} />
     </FormScroll>
   );
 }
@@ -298,4 +389,7 @@ const local = StyleSheet.create({
   groupLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, marginBottom: 10 },
   success: { fontFamily: fonts.semibold, fontSize: 15, color: colors.paid, textAlign: 'center' },
   center: { textAlign: 'center' },
+  dataText: { marginBottom: 14 },
+  lastButton: { marginBottom: 0 },
+  dataResult: { marginTop: 12, textAlign: 'center' },
 });
