@@ -1,5 +1,7 @@
 // Koda UPN QR za plačilo računa (7.2, 8.6.1) in preverjanje IBAN (8.6.4).
 
+import qrcodeGenerator from 'qrcode-generator';
+
 import { formatDate } from './format';
 import { invoiceTotal } from './invoice';
 
@@ -118,4 +120,49 @@ export function buildUpnQr(invoice, customer, profile) {
   const checksum = String(length + 19).padStart(3, '0');
 
   return [...fields, checksum].map((field) => `${field}\n`).join('');
+}
+
+// ---------- Izris kode QR ----------
+
+// Iz besedila kode naredi kodo QR verzije 15 s stopnjo popravljanja napak M (7.2).
+// Knjižnica v načinu 'Byte' vzame vsak znak niza kot en bajt (charCode & 0xff),
+// zato ji podamo niz, v katerem je vsak znak že bajt ISO 8859-2.
+export function makeUpnQr(text) {
+  const qr = qrcodeGenerator(15, 'M');
+  qr.addData(String.fromCharCode(...latin2Bytes(text)), 'Byte');
+  qr.make();
+  return qr;
+}
+
+// Koda QR kot slika SVG (besedilo) za zaslon (SvgXml) in PDF (HTML).
+// Ena enota = en modul kode; okoli je 4 module širok bel rob, ki ga bralnik potrebuje.
+// size je velikost slike v točkah; brez nje se slika raztegne čez ves prostor.
+export function upnQrSvg(text, size) {
+  const qr = makeUpnQr(text);
+  const count = qr.getModuleCount(); // 77 modulov pri verziji 15
+  const margin = 4;
+  const total = count + margin * 2;
+
+  // Zaporedni temni moduli v vrstici so en pravokotnik: manj točk in brez svetlih črt med moduli.
+  let path = '';
+  for (let row = 0; row < count; row++) {
+    let col = 0;
+    while (col < count) {
+      if (!qr.isDark(row, col)) {
+        col++;
+        continue;
+      }
+      const start = col;
+      while (col < count && qr.isDark(row, col)) col++;
+      path += `M${start + margin} ${row + margin}h${col - start}v1h-${col - start}z`;
+    }
+  }
+
+  const dimensions = size ? ` width="${size}" height="${size}"` : '';
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}"${dimensions} shape-rendering="crispEdges">` +
+    `<rect width="${total}" height="${total}" fill="#FFFFFF"/>` +
+    `<path d="${path}" fill="#000000"/>` +
+    '</svg>'
+  );
 }
