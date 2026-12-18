@@ -11,6 +11,7 @@ import {
   formatNumber,
   parseNumber,
   pluralSl,
+  searchKey,
   toIsoDate,
 } from '../src/format';
 import {
@@ -164,6 +165,12 @@ test('slovenska dvojina in množina', () => {
   expect(pluralSl(11, forms)).toBe('11 računov');
   expect(pluralSl(101, forms)).toBe('101 račun');
   expect(pluralSl(102, forms)).toBe('102 računa');
+});
+
+test('ključ za iskanje brez velikih črk in strešic', () => {
+  expect(searchKey('Čebelica ŽIGA Đurić')).toBe('cebelica ziga duric');
+  expect(searchKey('Studio Lipa d.o.o.')).toContain('lipa');
+  expect(searchKey(null)).toBe('');
 });
 
 describe('UPN QR', () => {

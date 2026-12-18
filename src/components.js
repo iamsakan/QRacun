@@ -218,6 +218,22 @@ export function StatusChip({ status }) {
   );
 }
 
+// Prazen seznam: ikona v svetlem krogu, naslov in namig, kaj narediti.
+// icon je ime ikone iz icons.js; brez nje se izpišeta samo besedili (npr. iskanje brez zadetkov).
+export function EmptyState({ icon, title, text }) {
+  return (
+    <View style={empty.base}>
+      {icon ? (
+        <View style={empty.circle}>
+          <Icon name={icon} color={colors.primary} size={32} active />
+        </View>
+      ) : null}
+      <Text style={empty.title}>{title}</Text>
+      <Text style={[styles.muted, empty.text]}>{text}</Text>
+    </View>
+  );
+}
+
 // Bela kartica z robom, ki združi sorodne podatke.
 export function Card({ children, style }) {
   return <View style={[card.base, style]}>{children}</View>;
@@ -245,6 +261,20 @@ export const styles = StyleSheet.create({
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 8 },
   buttons: { flexDirection: 'row', gap: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // Plavajoči gumb spodaj desno (»+ Nov račun«, »+ Nova stranka«); seznam pod njim potrebuje
+  // spodnji odmik (styles.listContent), da gumb ne prekrije zadnje vrstice.
+  fab: {
+    position: 'absolute',
+    right: spacing,
+    bottom: spacing,
+    marginBottom: 0,
+    shadowColor: colors.text,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  listContent: { padding: spacing, paddingBottom: 100 },
 });
 
 const btn = StyleSheet.create({
@@ -343,6 +373,21 @@ const statusStyle = StyleSheet.create({
   overdueText: { color: colors.overdue },
   paid: { backgroundColor: colors.paidBg },
   paidText: { color: colors.paid },
+});
+
+const empty = StyleSheet.create({
+  base: { alignItems: 'center', paddingTop: 40, paddingHorizontal: 24 },
+  circle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
+    marginBottom: 16,
+  },
+  title: { fontFamily: fonts.bold, fontSize: 18, color: colors.text, textAlign: 'center' },
+  text: { textAlign: 'center', marginTop: 6 },
 });
 
 const card = StyleSheet.create({

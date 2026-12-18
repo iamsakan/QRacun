@@ -86,6 +86,16 @@ export function pluralSl(n, [one, two, few, many]) {
   return `${n} ${word}`;
 }
 
+// Besedilo za iskanje: male črke brez strešic, da »cebelica« najde »Čebelica«.
+// normalize('NFD') razstavi »č« v »c« + strešico, regularni izraz strešice odstrani.
+export function searchKey(text) {
+  return String(text ?? '')
+    .toLocaleLowerCase('sl')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd'); // »đ« je samostojna črka, NFD je ne razstavi
+}
+
 // Besedilo iz vnosnega polja -> število; NaN, če ni veljavno število.
 // Sprejme '25,50', '25.5' in '1.234,50'. Če je v besedilu vejica, so pike tisočice.
 export function parseNumber(text) {

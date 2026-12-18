@@ -2,19 +2,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, SearchField, styles } from '../components';
+import { Button, EmptyState, SearchField, styles } from '../components';
 import { listCustomers } from '../db';
-import { pluralSl } from '../format';
-import { Icon } from '../icons';
-import { colors, fonts, spacing } from '../theme';
-
-// Besedilo za iskanje: male črke brez strešic, da »cebelica« najde »Čebelica«.
-function searchKey(text) {
-  return text
-    .toLocaleLowerCase('sl')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
-}
+import { pluralSl, searchKey } from '../format';
+import { colors, fonts } from '../theme';
 
 // Seznam strank z iskanjem po imenu (US-02).
 export default function CustomersScreen({ navigation }) {
@@ -38,7 +29,7 @@ export default function CustomersScreen({ navigation }) {
       <FlatList
         data={shown}
         keyExtractor={(c) => c.id}
-        contentContainerStyle={list.content}
+        contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           customers.length > 0 ? (
@@ -50,13 +41,13 @@ export default function CustomersScreen({ navigation }) {
         )}
         ListEmptyComponent={
           customers.length === 0 ? (
-            <Empty title="Še nimaš strank" text="Dodaj prvo stranko, da ji izdaš račun." />
+            <EmptyState icon="customers" title="Še nimaš strank" text="Dodaj prvo stranko, da ji izdaš račun." />
           ) : (
-            <Empty title={`Ni strank za »${query.trim()}«`} text="Preveri črkovanje ali dodaj novo stranko." />
+            <EmptyState title={`Ni strank za »${query.trim()}«`} text="Preveri črkovanje ali dodaj novo stranko." />
           )
         }
       />
-      <Button title="+ Nova stranka" onPress={() => navigation.navigate('UrediStranko')} style={list.fab} />
+      <Button title="+ Nova stranka" onPress={() => navigation.navigate('UrediStranko')} style={styles.fab} />
     </View>
   );
 }
@@ -86,35 +77,6 @@ function CustomerRow({ customer, onPress }) {
     </Pressable>
   );
 }
-
-// Prazen seznam: ikona, naslov in namig, kaj narediti.
-function Empty({ title, text }) {
-  return (
-    <View style={empty.base}>
-      <View style={empty.circle}>
-        <Icon name="customers" color={colors.primary} size={32} active />
-      </View>
-      <Text style={empty.title}>{title}</Text>
-      <Text style={[styles.muted, empty.text]}>{text}</Text>
-    </View>
-  );
-}
-
-const list = StyleSheet.create({
-  // Spodaj prostor, da plavajoči gumb ne prekrije zadnje stranke.
-  content: { padding: spacing, paddingBottom: 100 },
-  fab: {
-    position: 'absolute',
-    right: spacing,
-    bottom: spacing,
-    marginBottom: 0,
-    shadowColor: '#161827',
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
-});
 
 const row = StyleSheet.create({
   base: {
@@ -153,19 +115,4 @@ const row = StyleSheet.create({
   address: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, marginTop: 2 },
   count: { fontFamily: fonts.semibold, fontSize: 13, color: colors.muted },
   chevron: { fontFamily: fonts.medium, fontSize: 24, color: colors.borderStrong, marginTop: -2 },
-});
-
-const empty = StyleSheet.create({
-  base: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 24 },
-  circle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primarySoft,
-    marginBottom: 16,
-  },
-  title: { fontFamily: fonts.bold, fontSize: 18, color: colors.text, textAlign: 'center' },
-  text: { textAlign: 'center', marginTop: 6 },
 });
