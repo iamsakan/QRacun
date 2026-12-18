@@ -1,5 +1,8 @@
 // Koda UPN QR za plačilo računa (7.2, 8.6.1) in preverjanje IBAN (8.6.4).
 
+import { formatDate } from './format';
+import { invoiceTotal } from './invoice';
+
 // Odstrani presledke in pretvori v velike črke: 'si56 1910 ...' -> 'SI561910...'.
 export function normalizeIban(iban) {
   return String(iban ?? '').replace(/\s/g, '').toUpperCase();
@@ -75,4 +78,44 @@ export function latin2Bytes(text) {
     const index = LATIN2.indexOf(ch);
     return index >= 0 ? 160 + index : 63;
   });
+}
+
+// ---------- Vsebina kode UPN QR ----------
+
+// Sestavi besedilo kode UPN QR za račun (8.6.1): 19 polj in kontrolna vsota, vsako v svoji vrstici.
+// invoice: { number, dueDate, items, vatRate }, customer: plačnik, profile: prejemnik (podatki s.p.).
+// Vrne null, če IBAN ni veljaven ali naziv s.p. ni vpisan; takrat se koda ne izdela (US-04).
+export function buildUpnQr(invoice, customer, profile) {
+  if (!isValidSlovenianIban(profile.iban) || !String(profile.name ?? '').trim()) return null;
+
+  // Znesek v centih, dopolnjen z ničlami na 11 mest: 291,00 € -> '00000029100'.
+  const cents = Math.round(invoiceTotal(invoice) * 100);
+
+  const fields = [
+    'UPNQR', // 1: oznaka vrste kode
+    '', // 2: IBAN plačnika (ni ga treba vpisati)
+    '', // 3: polog
+    '', // 4: dvig
+    '', // 5: referenca plačnika
+    cleanField(customer.name, 33), // 6-8: plačnik
+    cleanField(customer.address, 33),
+    cleanField(customer.city, 33),
+    String(cents).padStart(11, '0'), // 9: znesek
+    '', // 10: datum plačila (izbere ga plačnik)
+    '', // 11: nujno
+    'OTHR', // 12: koda namena (drugo)
+    cleanField(`Plačilo računa ${invoice.number}`, 42), // 13: namen
+    formatDate(invoice.dueDate), // 14: rok plačila DD.MM.LLLL
+    normalizeIban(profile.iban), // 15: IBAN prejemnika
+    cleanField(`SI00${invoice.number}`, 26), // 16: sklic brez presledka
+    cleanField(profile.name, 33), // 17-19: prejemnik
+    cleanField(profile.address, 33),
+    cleanField(profile.city, 33),
+  ];
+
+  // Kontrolna vsota: dolžine vseh 19 polj + 19 znakov LF, zapisano na 3 mesta.
+  const length = fields.reduce((sum, field) => sum + field.length, 0);
+  const checksum = String(length + 19).padStart(3, '0');
+
+  return [...fields, checksum].map((field) => `${field}\n`).join('');
 }
