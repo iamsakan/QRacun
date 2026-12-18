@@ -139,7 +139,15 @@ const row = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,
   },
-  initial: { fontFamily: fonts.bold, fontSize: 17, color: colors.primaryDark },
+  // Android okoli črk doda prostor za naglase (includeFontPadding), zato črka ni na sredini kroga.
+  initial: {
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.primaryDark,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
   body: { flex: 1 },
   name: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   address: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, marginTop: 2 },
