@@ -80,3 +80,44 @@ export function validateInvoice({ customerId, issueDate, dueDate, items }) {
   if (dueDate < issueDate) errors.push(INVOICE_ERRORS.dueDate);
   return errors;
 }
+
+// ---------- Statistika (US-11) ----------
+
+// Leta, v katerih so izdani računi, in tekoče leto, po vrsti: [2025, 2026].
+export function statsYears(invoices, currentYear) {
+  const years = new Set(invoices.map((inv) => Number(inv.issueDate.slice(0, 4))));
+  years.add(currentYear);
+  return [...years].sort((a, b) => a - b);
+}
+
+// Pregled leta po datumu izdaje: zneski in število računov (izdano, plačano, odprto, zapadlo),
+// izdano po mesecih (12 zneskov, januar je 0) in do 5 strank z največjim zneskom.
+// invoices so računi iz listInvoices (s customerName).
+export function yearStats(invoices, year, today = todayIso()) {
+  const amounts = { issued: 0, paid: 0, open: 0, overdue: 0 };
+  const counts = { issued: 0, paid: 0, open: 0, overdue: 0 };
+  const months = Array(12).fill(0);
+  const customers = new Map(); // customerId -> { id, name, total }
+
+  for (const inv of invoices) {
+    if (!inv.issueDate.startsWith(`${year}-`)) continue;
+    const total = invoiceTotal(inv);
+    const status = invoiceStatus(inv, today);
+    amounts.issued += total;
+    amounts[status] += total;
+    counts.issued += 1;
+    counts[status] += 1;
+    months[Number(inv.issueDate.slice(5, 7)) - 1] += total;
+    const customer = customers.get(inv.customerId) ?? { id: inv.customerId, name: inv.customerName, total: 0 };
+    customer.total += total;
+    customers.set(inv.customerId, customer);
+  }
+
+  // Seštevki decimalnih števil se zaokrožijo na cente (0,1 + 0,2 ni točno 0,3).
+  for (const key of Object.keys(amounts)) amounts[key] = round2(amounts[key]);
+  const top = [...customers.values()]
+    .map((c) => ({ ...c, total: round2(c.total) }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 5);
+  return { amounts, counts, months: months.map(round2), top };
+}

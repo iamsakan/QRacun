@@ -23,7 +23,9 @@ import {
   lineTotal,
   nextInvoiceNumber,
   round2,
+  statsYears,
   validateInvoice,
+  yearStats,
 } from '../src/invoice';
 import jsQR from 'jsqr';
 
@@ -345,4 +347,41 @@ describe('dokumenti za stranko', () => {
     expect(withVat).not.toContain('<svg');
     expect(withVat).toContain('DDV 22 %');
   });
+});
+
+test('statistika leta (US-11)', () => {
+  const inv = (customerId, customerName, issueDate, dueDate, price, paidDate = null) => ({
+    customerId,
+    customerName,
+    issueDate,
+    dueDate,
+    paidDate,
+    vatRate: 0,
+    items: [{ quantity: 1, price }],
+  });
+  // Vzorec s skice v specifikaciji, danes je 20.11.2026.
+  const invoices = [
+    inv('k', 'Pekarna Klas d.o.o.', '2026-06-03', '2026-06-18', 180, '2026-06-10'),
+    inv('m', 'Marko Kovač', '2026-09-15', '2026-09-30', 65.5, '2026-09-20'),
+    inv('l', 'Studio Lipa d.o.o.', '2026-10-20', '2026-11-04', 120),
+    inv('k', 'Pekarna Klas d.o.o.', '2026-11-10', '2026-11-25', 291),
+    inv('l', 'Studio Lipa d.o.o.', '2025-12-01', '2025-12-15', 0.1, '2025-12-02'),
+  ];
+  const stats = yearStats(invoices, 2026, '2026-11-20');
+  expect(stats.amounts).toEqual({ issued: 656.5, paid: 245.5, open: 291, overdue: 120 });
+  expect(stats.counts).toEqual({ issued: 4, paid: 2, open: 1, overdue: 1 });
+  expect(stats.months).toEqual([0, 0, 0, 0, 0, 180, 0, 0, 65.5, 120, 291, 0]);
+  expect(stats.top).toEqual([
+    { id: 'k', name: 'Pekarna Klas d.o.o.', total: 471 },
+    { id: 'l', name: 'Studio Lipa d.o.o.', total: 120 },
+    { id: 'm', name: 'Marko Kovač', total: 65.5 },
+  ]);
+
+  // Leto brez računov: vse 0.
+  const empty = yearStats(invoices, 2027, '2026-11-20');
+  expect(empty.amounts).toEqual({ issued: 0, paid: 0, open: 0, overdue: 0 });
+  expect(empty.top).toEqual([]);
+
+  expect(statsYears(invoices, 2026)).toEqual([2025, 2026]);
+  expect(statsYears([], 2027)).toEqual([2027]);
 });
