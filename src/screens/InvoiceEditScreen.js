@@ -3,8 +3,8 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar, Button, Card, Chip, DateField, EmptyState, Field, FormScroll, Row, SearchField, styles } from '../components';
-import { getProfile, listCustomers, nextNumberFor, saveInvoice } from '../db';
-import { addDays, daysBetween, formatMoney, parseNumber, searchKey, todayIso } from '../format';
+import { getCustomer, getInvoice, getProfile, listCustomers, nextNumberFor, saveInvoice } from '../db';
+import { addDays, daysBetween, formatAmount, formatMoney, formatNumber, parseNumber, searchKey, todayIso } from '../format';
 import { VAT_EXEMPT_NOTE, invoiceTotals, lineTotal, validateInvoice } from '../invoice';
 import { colors, fonts, spacing } from '../theme';
 
@@ -27,13 +27,27 @@ function toNumbers(item) {
   };
 }
 
+// Shranjena postavka -> postavka v obrazcu (števila kot besedilo z vejico: 25.5 -> '25,50').
+function toFormItem(item, key) {
+  return {
+    key,
+    description: item.description,
+    quantity: formatNumber(item.quantity),
+    unit: item.unit,
+    price: formatAmount(item.price),
+  };
+}
+
 // Ali je besedilo število, večje od 0 (»1,5« da, »0«, »-2« in »abc« ne).
 function isPositive(text) {
   return parseNumber(text) > 0;
 }
 
 // Obrazec Nov račun (US-03): stranka, datumi, postavke, opomba in sproten izračun zneska.
+// Isti obrazec služi za urejanje (route.params.id) in podvajanje (route.params.duplicateOf) računa (US-09).
 export default function InvoiceEditScreen({ navigation, route }) {
+  const id = route.params?.id;
+  const duplicateOf = route.params?.duplicateOf;
   const today = todayIso();
   const [customers, setCustomers] = useState([]);
   const [customer, setCustomer] = useState(null);
@@ -50,14 +64,40 @@ export default function InvoiceEditScreen({ navigation, route }) {
   const nextKey = useRef(2); // naslednji key za novo postavko
   const insets = useSafeAreaInsets(); // višina sistemske vrstice na dnu zaslona
 
-  // Ob odprtju: stranke za izbiro ter stopnja DDV in privzeti rok iz Nastavitev.
+  // Ob odprtju: stranke za izbiro, privzete vrednosti iz Nastavitev in pri urejanju
+  // ali podvajanju še podatki obstoječega računa.
   useEffect(() => {
-    listCustomers().then(setCustomers);
-    getProfile().then((profile) => {
+    navigation.setOptions({ title: id ? 'Uredi račun' : 'Nov račun' });
+
+    async function load() {
+      const [list, profile] = await Promise.all([listCustomers(), getProfile()]);
+      setCustomers(list);
+      // Nov in podvojen račun: DDV iz trenutnih Nastavitev, rok = danes + privzeti rok.
       setVatRate(profile.vatPayer ? profile.vatRate : 0);
       setDueDate(addDays(today, profile.defaultDueDays));
-    });
-  }, [today]);
+
+      if (!id && !duplicateOf) return; // nov račun
+      const source = await getInvoice(id ?? duplicateOf);
+      if (!source) return; // račun je bil medtem izbrisan
+      setItems(source.items.map((item, index) => toFormItem(item, index + 1)));
+      nextKey.current = source.items.length + 1;
+      setNote(source.note ?? '');
+
+      if (id) {
+        // Urejanje: vse ostane, kot je bilo, tudi stopnja DDV in številka (8.6.3).
+        setCustomer(await getCustomer(source.customerId));
+        setIssueDate(source.issueDate);
+        setServiceDate(source.serviceDate);
+        setDueDate(source.dueDate);
+        setVatRate(source.vatRate);
+        setNumber(source.number);
+      } else {
+        // Podvajanje: ista stranka, če še obstaja, in današnji datumi (US-09).
+        setCustomer(list.find((c) => c.id === source.customerId) ?? null);
+      }
+    }
+    load();
+  }, [id, duplicateOf, today, navigation]);
 
   // Nova stranka, dodana z »+ Nova stranka« v oknu za izbiro (F7.4): osveži seznam in jo izberi.
   const newCustomerId = route.params?.newCustomerId;
@@ -70,9 +110,10 @@ export default function InvoiceEditScreen({ navigation, route }) {
   }, [newCustomerId]);
 
   // Številka, ki jo bo račun dobil; odvisna je od leta v datumu izdaje (8.6.3).
+  // Pri urejanju se številka ne spremeni.
   useEffect(() => {
-    nextNumberFor(issueDate).then(setNumber);
-  }, [issueDate]);
+    if (!id) nextNumberFor(issueDate).then(setNumber);
+  }, [id, issueDate]);
 
   // Ko se spremeni datum izdaje, se rok premakne za enako število dni,
   // datum storitve pa sledi, dokler je enak datumu izdaje.
@@ -107,7 +148,8 @@ export default function InvoiceEditScreen({ navigation, route }) {
       return; // račun ne nastane
     }
     setSaving(true);
-    const id = await saveInvoice({
+    const savedId = await saveInvoice({
+      id, // pri novem in podvojenem računu undefined, zato nastane nov račun
       customerId: customer.id,
       issueDate,
       serviceDate,
@@ -116,8 +158,12 @@ export default function InvoiceEditScreen({ navigation, route }) {
       note,
       items: items.map(toNumbers),
     });
-    // replace: obrazec zamenjajo podrobnosti, zato »nazaj« vodi na seznam računov (US-03).
-    navigation.replace('Racun', { id });
+    if (id) {
+      navigation.goBack(); // nazaj na podrobnosti, ki ob prikazu znova preberejo račun
+    } else {
+      // replace: obrazec zamenjajo podrobnosti, zato »nazaj« vodi na seznam računov (US-03).
+      navigation.replace('Racun', { id: savedId });
+    }
   }
 
   const footer = (
@@ -127,14 +173,19 @@ export default function InvoiceEditScreen({ navigation, route }) {
           <Text style={local.footerLabel}>Za plačilo</Text>
           <Text style={local.footerTotal}>{formatMoney(totals.total)}</Text>
         </View>
-        <Text style={local.footerNote}>{vatRate > 0 ? `z DDV ${vatRate} %` : 'DDV ni obračunan'}</Text>
+        <Text style={local.footerNote}>{vatRate > 0 ? `z DDV ${formatNumber(vatRate)} %` : 'DDV ni obračunan'}</Text>
       </View>
       {errors.map((message) => (
         <Text key={message} style={[styles.error, local.footerError]}>
           {message}
         </Text>
       ))}
-      <Button title="Ustvari račun" onPress={save} loading={saving} style={local.footerButton} />
+      <Button
+        title={id ? 'Shrani spremembe' : 'Ustvari račun'}
+        onPress={save}
+        loading={saving}
+        style={local.footerButton}
+      />
     </View>
   );
 
@@ -197,7 +248,7 @@ export default function InvoiceEditScreen({ navigation, route }) {
       {vatRate > 0 ? (
         <Card>
           <Row label="Brez DDV" value={formatMoney(totals.net)} />
-          <Row label={`DDV ${vatRate} %`} value={formatMoney(totals.vat)} />
+          <Row label={`DDV ${formatNumber(vatRate)} %`} value={formatMoney(totals.vat)} />
           <Row label="Za plačilo" value={formatMoney(totals.total)} strong />
         </Card>
       ) : (
@@ -356,8 +407,10 @@ function CustomerPicker({ visible, customers, selectedId, onSelect, onClose, onN
               accessibilityRole="button"
               style={({ pressed }) => [picker.row, pressed && picker.rowSelected]}
             >
+              {/* Plus iz dveh črt, ker znak »+« v pisavi ni točno na sredini kroga. */}
               <View style={picker.newIcon}>
-                <Text style={picker.newPlus}>+</Text>
+                <View style={picker.plusBar} />
+                <View style={[picker.plusBar, picker.plusBarVertical]} />
               </View>
               <Text style={picker.newText}>Nova stranka</Text>
             </Pressable>
@@ -508,13 +561,7 @@ const picker = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primary,
   },
-  newPlus: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    lineHeight: 26,
-    color: colors.onPrimary,
-    textAlign: 'center',
-    includeFontPadding: false,
-  },
-  newText: { fontFamily: fonts.bold, fontSize: 16, color: colors.primaryDark },
+  plusBar: { position: 'absolute', width: 16, height: 2.5, borderRadius: 1.25, backgroundColor: colors.onPrimary },
+  plusBarVertical: { transform: [{ rotate: '90deg' }] },
+  newText: { fontFamily: fonts.bold, fontSize: 16, color: colors.primaryDark, includeFontPadding: false },
 });
