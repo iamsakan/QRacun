@@ -2,7 +2,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, EmptyState, SearchField, styles } from '../components';
+import { Avatar, Button, EmptyState, SearchField, styles } from '../components';
 import { listCustomers } from '../db';
 import { pluralSl, searchKey } from '../format';
 import { colors, fonts } from '../theme';
@@ -61,9 +61,7 @@ function CustomerRow({ customer, onPress }) {
       accessibilityRole="button"
       style={({ pressed }) => [row.base, pressed && row.pressed]}
     >
-      <View style={row.avatar}>
-        <Text style={row.initial}>{customer.name.charAt(0).toLocaleUpperCase('sl')}</Text>
-      </View>
+      <Avatar name={customer.name} />
       <View style={row.body}>
         <Text style={row.name} numberOfLines={1}>
           {customer.name}
@@ -93,23 +91,6 @@ const row = StyleSheet.create({
     backgroundColor: colors.card,
   },
   pressed: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primarySoft,
-  },
-  // Android okoli črk doda prostor za naglase (includeFontPadding), zato črka ni na sredini kroga.
-  initial: {
-    fontFamily: fonts.bold,
-    fontSize: 17,
-    lineHeight: 22,
-    color: colors.primaryDark,
-    textAlign: 'center',
-    includeFontPadding: false,
-  },
   body: { flex: 1 },
   name: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   address: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, marginTop: 2 },

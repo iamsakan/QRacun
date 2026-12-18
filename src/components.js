@@ -3,9 +3,10 @@
 
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useHeaderHeight } from '@react-navigation/elements';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -87,8 +88,11 @@ export function Field({ label, required = false, error, prefix, style, ...inputP
 // iOS: ScrollView sam doda prostor za tipkovnico (automaticallyAdjustKeyboardInsets).
 // Android: KeyboardAvoidingView zmanjša zaslon za višino tipkovnice, ScrollView pa nato
 // sam podrsa do polja. headerHeight pove, koliko zaslona zavzame glava z naslovom.
-export function FormScroll({ children }) {
+// footer je neobvezna spodnja vrstica, ki se ne premika s seznamom (npr. znesek in »Ustvari račun«).
+// Med tipkanjem je skrita, sicer bi nad tipkovnico zasedla skoraj ves prostor in polje ne bi bilo vidno.
+export function FormScroll({ children, footer }) {
   const headerHeight = useHeaderHeight();
+  const keyboardOpen = useKeyboardOpen();
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -103,8 +107,24 @@ export function FormScroll({ children }) {
       >
         {children}
       </ScrollView>
+      {keyboardOpen ? null : footer}
     </KeyboardAvoidingView>
   );
+}
+
+// Ali je tipkovnica odprta. Keyboard sporoči, ko se tipkovnica prikaže ali skrije;
+// ob zaprtju zaslona poslušalca odstranimo (return v useEffect).
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return open;
 }
 
 // Iskalno polje z ikono povečevalnega stekla (seznam strank in računov).
@@ -230,6 +250,15 @@ export function EmptyState({ icon, title, text }) {
       ) : null}
       <Text style={empty.title}>{title}</Text>
       <Text style={[styles.muted, empty.text]}>{text}</Text>
+    </View>
+  );
+}
+
+// Začetnica stranke v indigo krogu (seznam strank, izbira stranke na računu).
+export function Avatar({ name, size = 40 }) {
+  return (
+    <View style={[avatar.circle, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Text style={avatar.initial}>{name.charAt(0).toLocaleUpperCase('sl')}</Text>
     </View>
   );
 }
@@ -388,6 +417,19 @@ const empty = StyleSheet.create({
   },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.text, textAlign: 'center' },
   text: { textAlign: 'center', marginTop: 6 },
+});
+
+const avatar = StyleSheet.create({
+  circle: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
+  // Android okoli črk doda prostor za naglase (includeFontPadding), zato črka ne bi bila na sredini kroga.
+  initial: {
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.primaryDark,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
 });
 
 const card = StyleSheet.create({
