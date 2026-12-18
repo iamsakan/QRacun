@@ -1,8 +1,8 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { Button, Card, Chip, Field, styles } from '../components';
+import { Button, Card, Chip, Field, FormScroll, styles } from '../components';
 import { formatDateTime, formatNumber } from '../format';
 import { VAT_EXEMPT_NOTE } from '../invoice';
 import { EMPTY_PROFILE, getProfile, saveProfile } from '../db';
@@ -162,12 +162,7 @@ export default function SettingsScreen({ navigation }) {
   const hasErrors = Object.values(errors).some(Boolean);
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
+    <FormScroll>
       <SyncSection navigation={navigation} onSync={loadProfile} onLogout={resetForm} />
 
       <Text style={styles.sectionTitle}>Podatki s.p.</Text>
@@ -289,7 +284,7 @@ export default function SettingsScreen({ navigation }) {
       <Button title="Shrani nastavitve" onPress={save} loading={saving} style={local.saveButton} />
       {hasErrors && <Text style={[styles.error, local.center]}>Popravi označena polja.</Text>}
       {message ? <Text style={local.success}>{message}</Text> : null}
-    </ScrollView>
+    </FormScroll>
   );
 }
 

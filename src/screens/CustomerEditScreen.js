@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
 
-import { Button, Field, styles } from '../components';
+import { Button, Field, FormScroll, styles } from '../components';
 import { getCustomer, saveCustomer } from '../db';
 
 const EMPTY_CUSTOMER = { name: '', address: '', city: '', taxNumber: '', email: '' };
@@ -51,19 +51,14 @@ export default function CustomerEditScreen({ navigation, route }) {
   const hasErrors = Object.values(errors).some(Boolean);
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
+    <FormScroll>
       <Field
         label="Ime ali naziv"
         required
         error={errors.name}
         value={customer.name}
         onChangeText={(v) => change('name', v)}
-        placeholder="npr. Pekarna Klas d.o.o."
+        placeholder="Podjetje d.o.o. ali Janez Novak s.p."
         maxLength={200}
       />
       <Field
@@ -102,6 +97,6 @@ export default function CustomerEditScreen({ navigation, route }) {
 
       <Button title="Shrani stranko" onPress={save} loading={saving} />
       {hasErrors && <Text style={[styles.error, { textAlign: 'center' }]}>Popravi označena polja.</Text>}
-    </ScrollView>
+    </FormScroll>
   );
 }
