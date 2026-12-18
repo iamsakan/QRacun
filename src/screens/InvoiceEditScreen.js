@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Button, Card, Chip, DateField, EmptyState, Field, FormScroll, Row, SearchField, styles } from '../components';
 import { getProfile, listCustomers, nextNumberFor, saveInvoice } from '../db';
 import { addDays, daysBetween, formatMoney, parseNumber, searchKey, todayIso } from '../format';
-import { VAT_EXEMPT_NOTE, invoiceTotals, lineTotal } from '../invoice';
+import { VAT_EXEMPT_NOTE, invoiceTotals, lineTotal, validateInvoice } from '../invoice';
 import { colors, fonts, spacing } from '../theme';
 
 // Hitra izbira roka plačila, enaka kot v Nastavitvah.
@@ -27,6 +27,11 @@ function toNumbers(item) {
   };
 }
 
+// Ali je besedilo število, večje od 0 (»1,5« da, »0«, »-2« in »abc« ne).
+function isPositive(text) {
+  return parseNumber(text) > 0;
+}
+
 // Obrazec Nov račun (US-03): stranka, datumi, postavke, opomba in sproten izračun zneska.
 export default function InvoiceEditScreen({ navigation }) {
   const today = todayIso();
@@ -41,6 +46,7 @@ export default function InvoiceEditScreen({ navigation }) {
   const [note, setNote] = useState('');
   const [number, setNumber] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showErrors, setShowErrors] = useState(false); // napake se pokažejo po prvem tapu »Ustvari račun«
   const nextKey = useRef(2); // naslednji key za novo postavko
   const insets = useSafeAreaInsets(); // višina sistemske vrstice na dnu zaslona
 
@@ -81,8 +87,15 @@ export default function InvoiceEditScreen({ navigation }) {
   const totals = invoiceTotals(items.map(toNumbers), vatRate);
   const dueDays = daysBetween(issueDate, dueDate);
 
+  // Napake se izračunajo ob vsakem izrisu, zato izginejo, takoj ko uporabnik popravi polje.
+  const invoice = { customerId: customer?.id, issueDate, dueDate, items: items.map(toNumbers) };
+  const errors = showErrors ? validateInvoice(invoice) : [];
+
   async function save() {
-    if (!customer) return; // preverjanje vnosa s sporočili pride v naslednjem koraku
+    if (validateInvoice(invoice).length > 0) {
+      setShowErrors(true);
+      return; // račun ne nastane
+    }
     setSaving(true);
     const id = await saveInvoice({
       customerId: customer.id,
@@ -106,13 +119,22 @@ export default function InvoiceEditScreen({ navigation }) {
         </View>
         <Text style={local.footerNote}>{vatRate > 0 ? `z DDV ${vatRate} %` : 'DDV ni obračunan'}</Text>
       </View>
+      {errors.map((message) => (
+        <Text key={message} style={[styles.error, local.footerError]}>
+          {message}
+        </Text>
+      ))}
       <Button title="Ustvari račun" onPress={save} loading={saving} style={local.footerButton} />
     </View>
   );
 
   return (
     <FormScroll footer={footer}>
-      <CustomerField customer={customer} onPress={() => setPickerOpen(true)} />
+      <CustomerField
+        customer={customer}
+        error={showErrors && !customer}
+        onPress={() => setPickerOpen(true)}
+      />
 
       <View style={local.dates}>
         <View style={local.date}>
@@ -122,7 +144,12 @@ export default function InvoiceEditScreen({ navigation }) {
           <DateField label="Datum storitve" value={serviceDate} onChange={setServiceDate} />
         </View>
       </View>
-      <DateField label="Rok plačila" value={dueDate} onChange={setDueDate} />
+      <DateField
+        label="Rok plačila"
+        value={dueDate}
+        onChange={setDueDate}
+        error={showErrors && dueDate < issueDate ? 'Pred datumom izdaje' : undefined}
+      />
       <View style={[styles.chips, local.dueChips]}>
         {DUE_DAYS.map((days) => (
           <Chip
@@ -144,6 +171,7 @@ export default function InvoiceEditScreen({ navigation }) {
           item={item}
           index={index}
           canRemove={items.length > 1}
+          showErrors={showErrors}
           onChange={(field, value) => changeItem(item.key, field, value)}
           onRemove={() => removeItem(item.key)}
         />
@@ -190,7 +218,7 @@ export default function InvoiceEditScreen({ navigation }) {
 }
 
 // Polje Stranka: izbrana stranka z začetnico in naslovom ali poziv »Izberi stranko«.
-function CustomerField({ customer, onPress }) {
+function CustomerField({ customer, error, onPress }) {
   return (
     <View style={local.fieldWrap}>
       <Text style={local.label}>
@@ -200,7 +228,7 @@ function CustomerField({ customer, onPress }) {
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={customer ? `Stranka: ${customer.name}` : 'Izberi stranko'}
-        style={({ pressed }) => [local.customerBox, pressed && local.customerPressed]}
+        style={({ pressed }) => [local.customerBox, pressed && local.customerPressed, error && local.customerError]}
       >
         {customer ? (
           <>
@@ -219,12 +247,13 @@ function CustomerField({ customer, onPress }) {
         )}
         <Text style={local.chevron}>⌄</Text>
       </Pressable>
+      {error && <Text style={local.fieldError}>Izberi stranko.</Text>}
     </View>
   );
 }
 
 // Ena postavka: opis, količina, enota, cena in znesek postavke.
-function ItemCard({ item, index, canRemove, onChange, onRemove }) {
+function ItemCard({ item, index, canRemove, showErrors, onChange, onRemove }) {
   const total = lineTotal(toNumbers(item));
   return (
     <Card style={local.item}>
@@ -235,6 +264,7 @@ function ItemCard({ item, index, canRemove, onChange, onRemove }) {
           value={item.description}
           onChangeText={(v) => onChange('description', v)}
           placeholder="Opis storitve ali izdelka"
+          error={showErrors && !item.description.trim() ? 'Obvezen podatek' : undefined}
           maxLength={200}
           style={local.itemDescription}
         />
@@ -256,6 +286,7 @@ function ItemCard({ item, index, canRemove, onChange, onRemove }) {
           value={item.quantity}
           onChangeText={(v) => onChange('quantity', v)}
           keyboardType="decimal-pad"
+          error={showErrors && !isPositive(item.quantity) ? 'Več od 0' : undefined}
           maxLength={10}
           style={local.quantity}
         />
@@ -272,6 +303,7 @@ function ItemCard({ item, index, canRemove, onChange, onRemove }) {
           onChangeText={(v) => onChange('price', v)}
           keyboardType="decimal-pad"
           placeholder="0,00"
+          error={showErrors && !isPositive(item.price) ? 'Več od 0' : undefined}
           maxLength={12}
           style={local.price}
         />
@@ -355,6 +387,8 @@ const local = StyleSheet.create({
     backgroundColor: colors.card,
   },
   customerPressed: { borderColor: colors.primary },
+  customerError: { borderColor: colors.danger, borderWidth: 2 },
+  fieldError: { fontFamily: fonts.semibold, fontSize: 13, color: colors.danger, marginTop: 6 },
   customerBody: { flex: 1 },
   customerName: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   customerAddress: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted, marginTop: 1 },
@@ -367,12 +401,12 @@ const local = StyleSheet.create({
 
   itemsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   item: { paddingBottom: 12 },
-  itemTop: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  itemTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   itemDescription: { flex: 1 },
   remove: {
     width: 44,
     height: 50,
-    marginBottom: 14, // poravnano s poljem, ki ima spodnji odmik
+    marginTop: 26, // pod oznako polja, poravnano z okvirjem opisa (tudi ko je pod njim napaka)
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: colors.border,
@@ -414,6 +448,7 @@ const local = StyleSheet.create({
   footerTotal: { fontFamily: fonts.extrabold, fontSize: 24, color: colors.text, fontVariant: ['tabular-nums'] },
   footerNote: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted, marginBottom: 4 },
   footerButton: { marginBottom: 0 },
+  footerError: { textAlign: 'center', marginBottom: 8 },
 });
 
 const picker = StyleSheet.create({

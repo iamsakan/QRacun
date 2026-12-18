@@ -61,3 +61,22 @@ export function nextInvoiceNumber(numbers, year) {
 export function invoiceReference(number) {
   return `SI00 ${number}`;
 }
+
+// Sporočila preverjanja računa (US-03), po vrsti, kot se izpišejo.
+export const INVOICE_ERRORS = {
+  customer: 'Izberi stranko.',
+  description: 'Vsaka postavka potrebuje opis.',
+  numbers: 'Količina in cena morata biti večji od 0.',
+  dueDate: 'Rok plačila ne more biti pred datumom izdaje.',
+};
+
+// Preveri račun pred shranjevanjem in vrne seznam sporočil; prazen seznam pomeni, da je vse v redu.
+// items so postavke s števili (quantity, price); neveljavno število je NaN ali 0 in ni večje od 0.
+export function validateInvoice({ customerId, issueDate, dueDate, items }) {
+  const errors = [];
+  if (!customerId) errors.push(INVOICE_ERRORS.customer);
+  if (items.some((item) => !String(item.description ?? '').trim())) errors.push(INVOICE_ERRORS.description);
+  if (items.some((item) => !(item.quantity > 0) || !(item.price > 0))) errors.push(INVOICE_ERRORS.numbers);
+  if (dueDate < issueDate) errors.push(INVOICE_ERRORS.dueDate);
+  return errors;
+}

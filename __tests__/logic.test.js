@@ -15,6 +15,7 @@ import {
   toIsoDate,
 } from '../src/format';
 import {
+  INVOICE_ERRORS,
   invoiceReference,
   invoiceStatus,
   invoiceTotal,
@@ -22,6 +23,7 @@ import {
   lineTotal,
   nextInvoiceNumber,
   round2,
+  validateInvoice,
 } from '../src/invoice';
 import jsQR from 'jsqr';
 
@@ -131,6 +133,32 @@ describe('racun', () => {
   test('sklic', () => {
     expect(invoiceReference('2026-004')).toBe('SI00 2026-004');
   });
+});
+
+test('preverjanje računa (US-03)', () => {
+  const ok = {
+    customerId: 'c1',
+    issueDate: '2026-11-20',
+    dueDate: '2026-12-05',
+    items: [{ description: 'Izdelava logotipa', quantity: 1, price: 240 }],
+  };
+  expect(validateInvoice(ok)).toEqual([]);
+  // Rok na dan izdaje je dovoljen, decimalna količina tudi.
+  expect(validateInvoice({ ...ok, dueDate: '2026-11-20', items: [{ ...ok.items[0], quantity: 1.5 }] })).toEqual([]);
+
+  expect(validateInvoice({ ...ok, customerId: undefined })).toEqual([INVOICE_ERRORS.customer]);
+  expect(validateInvoice({ ...ok, items: [ok.items[0], { description: '  ', quantity: 1, price: 5 }] })).toEqual([
+    'Vsaka postavka potrebuje opis.',
+  ]);
+  expect(validateInvoice({ ...ok, items: [{ ...ok.items[0], price: 0 }] })).toEqual([INVOICE_ERRORS.numbers]);
+  expect(validateInvoice({ ...ok, items: [{ ...ok.items[0], quantity: -1 }] })).toEqual([INVOICE_ERRORS.numbers]);
+  expect(validateInvoice({ ...ok, items: [{ ...ok.items[0], quantity: NaN }] })).toEqual([INVOICE_ERRORS.numbers]);
+  expect(validateInvoice({ ...ok, dueDate: '2026-11-10' })).toEqual(['Rok plačila ne more biti pred datumom izdaje.']);
+
+  // Več napak hkrati, v vrstnem redu obrazca.
+  expect(
+    validateInvoice({ customerId: null, issueDate: '2026-11-20', dueDate: '2026-11-10', items: [{ description: '', quantity: 0, price: 0 }] })
+  ).toEqual(Object.values(INVOICE_ERRORS));
 });
 
 test('preverjanje IBAN', () => {
