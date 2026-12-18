@@ -29,6 +29,16 @@ import {
 } from '../src/invoice';
 import jsQR from 'jsqr';
 
+import {
+  BACKUP_ERROR,
+  CSV_COLUMNS,
+  backupFileName,
+  buildBackup,
+  csvFileName,
+  invoicesCsv,
+  parseBackup,
+} from '../src/backup';
+
 import { invoiceFileName, invoiceHtml, reminderText } from '../src/pdf';
 
 import {
@@ -384,4 +394,104 @@ test('statistika leta (US-11)', () => {
 
   expect(statsYears(invoices, 2026)).toEqual([2025, 2026]);
   expect(statsYears([], 2027)).toEqual([2027]);
+});
+
+describe('izvoz in uvoz', () => {
+  const profile = {
+    name: 'Janez Novak s.p.',
+    address: 'Dunajska cesta 1',
+    city: '1000 Ljubljana',
+    taxNumber: '12345678',
+    regNumber: '',
+    iban: 'SI56191000000123438',
+    email: '',
+    vatPayer: true,
+    vatRate: 22,
+    defaultDueDays: 15,
+  };
+  const customers = [
+    { id: 'c1', name: 'Čevljarstvo Žiga; "Šuštar" d.o.o.', address: 'Glavni trg 3', city: '3000 Celje', taxNumber: 'SI11111111', email: '' },
+    { id: 'c2', name: 'Studio Lipa d.o.o.', address: 'Ulica 5', city: '2000 Maribor', taxNumber: '', email: '' },
+  ];
+  const invoices = [
+    {
+      id: 'i2',
+      number: '2026-002',
+      customerId: 'c2',
+      issueDate: '2026-11-10',
+      serviceDate: '2026-11-10',
+      dueDate: '2026-11-25',
+      paidDate: null,
+      vatRate: 22,
+      note: '',
+      items: [{ description: 'Svetovanje', quantity: 1, unit: 'h', price: 10 }],
+    },
+    {
+      id: 'i1',
+      number: '2026-001',
+      customerId: 'c1',
+      issueDate: '2026-10-20',
+      serviceDate: '2026-10-20',
+      dueDate: '2026-11-04',
+      paidDate: '2026-11-02',
+      vatRate: 22,
+      note: 'Hvala',
+      items: [{ description: 'Izdelava spletne strani', quantity: 2, unit: 'kos', price: 1000.5 }],
+    },
+  ];
+  const date = new Date(2026, 10, 20, 14, 5);
+  const backupText = JSON.stringify(buildBackup(profile, customers, invoices, date));
+
+  test('imena datotek z datumom in uro (US-10, US-12)', () => {
+    expect(backupFileName(date)).toBe('racuni_kopija_20261120_1405.json');
+    expect(csvFileName(date)).toBe('racuni_20261120_1405.csv');
+  });
+
+  test('kopija se prebere nazaj enaka (US-10)', () => {
+    // Odvečna polja iz seznamov (število računov, ime stranke) ne gredo v kopijo.
+    const withExtras = buildBackup(
+      profile,
+      customers.map((c) => ({ ...c, invoiceCount: 1 })),
+      invoices.map((inv) => ({ ...inv, customerName: 'x' })),
+      date
+    );
+    expect(JSON.stringify(withExtras)).toBe(backupText);
+    expect(parseBackup(backupText)).toEqual({ profile, customers, invoices });
+  });
+
+  test('neveljavna kopija vrne napako (US-10)', () => {
+    const data = JSON.parse(backupText);
+    const broken = [
+      'to ni JSON',
+      '[]',
+      JSON.stringify({ ...data, app: 'DrugaAplikacija' }),
+      JSON.stringify({ ...data, version: 2 }),
+      JSON.stringify({ ...data, profile: { ...profile, vatRate: '22' } }),
+      JSON.stringify({ ...data, customers: [{ id: 'c1' }] }),
+      // Račun s stranko, ki je v kopiji ni.
+      JSON.stringify({ ...data, customers: [customers[1]] }),
+      JSON.stringify({ ...data, invoices: [{ ...invoices[0], items: [] }] }),
+      JSON.stringify({ ...data, invoices: [{ ...invoices[0], dueDate: '25.11.2026' }] }),
+    ];
+    for (const text of broken) {
+      expect(() => parseBackup(text)).toThrow(BACKUP_ERROR);
+    }
+  });
+
+  test('CSV za računovodjo (US-12)', () => {
+    const lines = invoicesCsv(invoices, customers, '2026-11-20').split('\r\n');
+    // BOM na začetku, da Excel prepozna UTF-8 in pokaže šumnike.
+    expect(lines[0]).toBe('\uFEFF' + CSV_COLUMNS.join(';'));
+    // Najstarejši račun prvi; polje s podpičjem in narekovaji je v narekovajih; decimalna vejica.
+    expect(lines[1]).toBe(
+      '2026-001;20.10.2026;20.10.2026;04.11.2026;"Čevljarstvo Žiga; ""Šuštar"" d.o.o.";SI11111111;2001,00;440,22;2441,22;Plačan;02.11.2026'
+    );
+    expect(lines[2]).toBe('2026-002;10.11.2026;10.11.2026;25.11.2026;Studio Lipa d.o.o.;;10,00;2,20;12,20;Odprt;');
+    expect(lines[3]).toBe('');
+    expect(lines).toHaveLength(4);
+  });
+
+  test('CSV brez računov ima samo imena stolpcev (US-12)', () => {
+    expect(invoicesCsv([], [])).toBe('\uFEFF' + CSV_COLUMNS.join(';') + '\r\n');
+  });
 });
