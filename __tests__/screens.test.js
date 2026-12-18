@@ -3,7 +3,8 @@
 //
 // Zasloni uporabljajo pravo kodo (db.js, invoice.js, pdf.js, backup.js ...). Nadomestimo samo to,
 // kar deluje le na telefonu: bazo SQLite, generator UUID, robove zaslona, PDF, datoteke, deljenje
-// in izbirnik datotek. Sinhronizacijo (sync.js) zamenja preprost nadomestek, ker jo testira B7.
+// in izbirnik datotek. Sinhronizacijo (sync.js) zamenja preprost nadomestek, ker jo s pravim
+// strežnikom testira sync.integration.test.js.
 
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -26,15 +27,18 @@ import {
   saveProfile,
   setInvoicePaid,
 } from '../src/db';
-import { addDays, todayIso } from '../src/format';
+import { ApiError } from '../src/api';
+import { addDays, formatDateTime, todayIso } from '../src/format';
 import { VAT_EXEMPT_NOTE } from '../src/invoice';
 import CustomerEditScreen from '../src/screens/CustomerEditScreen';
 import CustomersScreen from '../src/screens/CustomersScreen';
 import InvoiceDetailScreen from '../src/screens/InvoiceDetailScreen';
 import InvoiceEditScreen from '../src/screens/InvoiceEditScreen';
 import InvoicesScreen from '../src/screens/InvoicesScreen';
+import LoginScreen from '../src/screens/LoginScreen';
 import SettingsScreen from '../src/screens/SettingsScreen';
 import StatsScreen from '../src/screens/StatsScreen';
+import { login, logout, syncNow } from '../src/sync';
 
 // ---------- Nadomestki (mock) ----------
 
@@ -98,15 +102,27 @@ jest.mock('expo-file-system', () => ({
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => {}) }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 
-// Sinhronizacija: uporabnik ni prijavljen in sinhronizacije ni bilo.
+// Sinhronizacija: namesto klicev strežnika stanje v objektu mockSync. Privzeto uporabnik ni prijavljen
+// in sinhronizacije ni bilo; testi za prijavo in sinhronizacijo ga spremenijo.
+// login, logout in syncNow so jest.fn, da test preveri, ali in s čim so bili poklicani.
+const mockSync = {
+  user: null, // e-pošta prijavljenega uporabnika
+  state: { syncing: false, lastSync: null, error: '' },
+  unsynced: false, // ali so na napravi neposlane spremembe
+  listeners: new Set(),
+};
 jest.mock('../src/sync', () => ({
-  getSyncState: () => ({ syncing: false, lastSync: null, error: '' }),
-  getToken: async () => null,
-  getUserEmail: async () => null,
-  hasUnsyncedChanges: async () => false,
-  logout: async () => {},
-  subscribeSync: () => () => {},
-  syncNow: () => {},
+  getSyncState: () => mockSync.state,
+  getToken: async () => (mockSync.user ? 'zeton' : null),
+  getUserEmail: async () => mockSync.user,
+  hasUnsyncedChanges: async () => mockSync.unsynced,
+  login: jest.fn(),
+  logout: jest.fn(),
+  subscribeSync: (listener) => {
+    mockSync.listeners.add(listener);
+    return () => mockSync.listeners.delete(listener);
+  },
+  syncNow: jest.fn(),
 }));
 
 // ---------- Pomožne funkcije ----------
@@ -633,6 +649,95 @@ describe('zaslon Nastavitve', () => {
     expect(await screen.findByText('Podatki uvoženi.')).toBeOnTheScreen();
     expect(await screen.findByDisplayValue('Marko Kovač s.p.')).toBeOnTheScreen();
     expect((await listCustomers()).map((c) => c.name)).toEqual(['Studio Lipa d.o.o.']);
+  });
+});
+
+// ---------- Prijava in sinhronizacija (US-13, US-14) ----------
+
+describe('Prijava in razdelek »Račun in sinhronizacija«', () => {
+  beforeEach(() => {
+    mockSync.user = null;
+    mockSync.state = { syncing: false, lastSync: null, error: '' };
+    mockSync.unsynced = false;
+    mockSync.listeners.clear();
+  });
+
+  test('registracija: preverjanje vnosa, napaka strežnika in uspešna prijava (US-13)', async () => {
+    await renderScreens({ Nastavitve: SettingsScreen, Prijava: LoginScreen });
+    await fireEvent.press(await screen.findByText('Prijava ali nov račun'));
+    await fireEvent.press(await screen.findByText('Nov račun'));
+
+    // Polji iščemo po namigu, ker ima polje »E-pošta« tudi obrazec v Nastavitvah.
+    const email = screen.getByPlaceholderText('ime@primer.si');
+    const password = screen.getByPlaceholderText('Vsaj 8 znakov');
+
+    // Napačen vnos: sporočilo se izpiše, zahteva na strežnik ni poslana.
+    await fireEvent.changeText(email, 'ana@primer');
+    await fireEvent.changeText(password, 'geslo1234');
+    await fireEvent.press(screen.getByText('Ustvari račun'));
+    expect(screen.getByText('Vpiši veljaven e-poštni naslov.')).toBeOnTheScreen();
+
+    await fireEvent.changeText(email, ' Ana@Primer.si ');
+    await fireEvent.changeText(password, 'geslo1');
+    await fireEvent.press(screen.getByText('Ustvari račun'));
+    expect(screen.getByText('Geslo mora imeti vsaj 8 znakov.')).toBeOnTheScreen();
+    expect(login).not.toHaveBeenCalled();
+
+    // Strežnik vrne napako: izpiše se pod obrazcem, zaslon ostane odprt.
+    login.mockRejectedValueOnce(new ApiError('Ta e-poštni naslov je že registriran.', 409));
+    await fireEvent.changeText(password, 'geslo1234');
+    await fireEvent.press(screen.getByText('Ustvari račun'));
+    expect(await screen.findByText('Ta e-poštni naslov je že registriran.')).toBeOnTheScreen();
+    expect(screen.getByText('Ustvari račun')).toBeOnTheScreen();
+
+    // Uspešna registracija: e-pošta brez presledkov in z malimi črkami, nato nazaj v Nastavitve.
+    login.mockImplementationOnce(async (address) => {
+      mockSync.user = address;
+    });
+    await fireEvent.press(screen.getByText('Ustvari račun'));
+    expect(login).toHaveBeenLastCalledWith('ana@primer.si', 'geslo1234', true);
+    expect(await screen.findByText('Prijavljen kot ana@primer.si')).toBeOnTheScreen();
+    expect(screen.queryByText('Ustvari račun')).not.toBeOnTheScreen();
+  });
+
+  test('prijavljen uporabnik: stanje, sinhronizacija in odjava z opozorilom (US-14)', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await saveProfile(PROFILE);
+    mockSync.user = 'ana@primer.si';
+    mockSync.state = { syncing: false, lastSync: '2026-12-18T09:30:00.000Z', error: 'Ni povezave s strežnikom. Poskusi znova.' };
+    // Odjava kot prava: izbriše podatke na napravi in obvesti zaslon, da se je stanje spremenilo.
+    logout.mockImplementation(async () => {
+      await clearAllData();
+      mockSync.user = null;
+      mockSync.state = { syncing: false, lastSync: null, error: '' };
+      mockSync.listeners.forEach((listener) => listener(mockSync.state));
+    });
+    await renderScreens({ Nastavitve: SettingsScreen });
+
+    expect(await screen.findByText('Prijavljen kot ana@primer.si')).toBeOnTheScreen();
+    expect(screen.getByText(`Zadnja sinhronizacija: ${formatDateTime('2026-12-18T09:30:00.000Z')}`)).toBeOnTheScreen();
+    expect(screen.getByText('Ni povezave s strežnikom. Poskusi znova.')).toBeOnTheScreen();
+    expect(await screen.findByDisplayValue('Janez Novak s.p.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Sinhroniziraj zdaj'));
+    expect(syncNow).toHaveBeenCalledTimes(1);
+
+    // Brez neposlanih sprememb okno samo pove, da podatki ostanejo na strežniku.
+    await fireEvent.press(screen.getByText('Odjava'));
+    expect(alert.mock.calls[0][1]).toBe('Podatki na tej napravi bodo izbrisani, na strežniku ostanejo.');
+    expect(logout).not.toHaveBeenCalled();
+
+    // Z neposlanimi spremembami okno opozori, da bodo izgubljene; po potrditvi je obrazec prazen.
+    mockSync.unsynced = true;
+    await fireEvent.press(screen.getByText('Odjava'));
+    expect(alert.mock.calls[1][1]).toBe(
+      'Nekatere spremembe še niso na strežniku in bodo izgubljene. Podatki na tej napravi bodo izbrisani.'
+    );
+    await pressAlertButton(alert, 'Odjava');
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Prijava ali nov račun')).toBeOnTheScreen();
+    expect(screen.queryByText('Prijavljen kot ana@primer.si')).not.toBeOnTheScreen();
+    expect(screen.queryByDisplayValue('Janez Novak s.p.')).not.toBeOnTheScreen();
   });
 });
 
