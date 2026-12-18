@@ -2,8 +2,20 @@
 // Oblika je prilagojena delu na terenu: močni robovi, velike površine za dotik (NFR-11).
 
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { formatDate, parseIsoDate, toIsoDate } from './format';
 import { Icon } from './icons';
@@ -67,6 +79,55 @@ export function Field({ label, required = false, error, prefix, style, ...inputP
         />
       </View>
       {error ? <Text style={field.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+// Drsni zaslon za obrazce: polje, v katerega pišeš, ostane nad tipkovnico.
+// iOS: ScrollView sam doda prostor za tipkovnico (automaticallyAdjustKeyboardInsets).
+// Android: KeyboardAvoidingView zmanjša zaslon za višino tipkovnice, ScrollView pa nato
+// sam podrsa do polja. headerHeight pove, koliko zaslona zavzame glava z naslovom.
+export function FormScroll({ children }) {
+  const headerHeight = useHeaderHeight();
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior="padding"
+      enabled={Platform.OS === 'android'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+// Iskalno polje z ikono povečevalnega stekla (seznam strank in računov).
+export function SearchField({ value, onChangeText, placeholder }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[field.box, field.wrap, focused && field.focused]}>
+      <View style={search.icon}>
+        <Icon name="search" color={focused ? colors.primary : colors.muted} size={20} />
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        accessibilityLabel={placeholder}
+        placeholderTextColor={colors.muted}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        autoCorrect={false}
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+        style={[field.input, search.input]}
+      />
     </View>
   );
 }
@@ -237,6 +298,11 @@ const field = StyleSheet.create({
   focused: { borderColor: colors.primary, borderWidth: 2 },
   invalid: { borderColor: colors.danger, borderWidth: 2 },
   error: { fontFamily: fonts.semibold, fontSize: 13, color: colors.danger, marginTop: 6 },
+});
+
+const search = StyleSheet.create({
+  icon: { paddingLeft: 12 },
+  input: { paddingLeft: 10 },
 });
 
 const date = StyleSheet.create({

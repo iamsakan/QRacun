@@ -75,6 +75,17 @@ export function formatNumber(n) {
   return String(Math.round(n * 1000) / 1000).replace('.', ',');
 }
 
+// Slovenska ednina, dvojina in množina: pluralSl(2, ['račun', 'računa', 'računi', 'računov']) -> '2 računa'.
+// Oblika je odvisna od zadnjih dveh števk: 1, 101 -> 1. oblika; 2 -> 2.; 3, 4 -> 3.; ostalo -> 4.
+export function pluralSl(n, [one, two, few, many]) {
+  const last = n % 100;
+  let word = many;
+  if (last === 1) word = one;
+  else if (last === 2) word = two;
+  else if (last === 3 || last === 4) word = few;
+  return `${n} ${word}`;
+}
+
 // Besedilo iz vnosnega polja -> število; NaN, če ni veljavno število.
 // Sprejme '25,50', '25.5' in '1.234,50'. Če je v besedilu vejica, so pike tisočice.
 export function parseNumber(text) {

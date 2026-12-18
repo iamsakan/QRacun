@@ -10,6 +10,7 @@ import {
   formatMoney,
   formatNumber,
   parseNumber,
+  pluralSl,
   toIsoDate,
 } from '../src/format';
 import {
@@ -138,4 +139,16 @@ test('preverjanje IBAN', () => {
   expect(slovenianIbanDigits('si56191000000123438')).toBe('1910 0000 0123 438');
   expect(slovenianIbanDigits('1910 0000 0123 4389999')).toBe('1910 0000 0123 438');
   expect(slovenianIbanDigits('')).toBe('');
+});
+
+test('slovenska dvojina in množina', () => {
+  const forms = ['račun', 'računa', 'računi', 'računov'];
+  expect(pluralSl(1, forms)).toBe('1 račun');
+  expect(pluralSl(2, forms)).toBe('2 računa');
+  expect(pluralSl(3, forms)).toBe('3 računi');
+  expect(pluralSl(4, forms)).toBe('4 računi');
+  expect(pluralSl(5, forms)).toBe('5 računov');
+  expect(pluralSl(11, forms)).toBe('11 računov');
+  expect(pluralSl(101, forms)).toBe('101 račun');
+  expect(pluralSl(102, forms)).toBe('102 računa');
 });

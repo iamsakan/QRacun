@@ -47,6 +47,15 @@ const ICONS = {
       </>
     ),
   },
+  search: {
+    fill: <Circle cx="11" cy="11" r="6.5" />,
+    outline: (
+      <>
+        <Circle cx="11" cy="11" r="6.5" />
+        <Path d="M16 16l4.5 4.5" />
+      </>
+    ),
+  },
   settings: {
     fill: <Circle cx="12" cy="12" r="5" />,
     outline: (
