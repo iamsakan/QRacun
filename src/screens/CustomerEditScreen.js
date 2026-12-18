@@ -29,8 +29,10 @@ async function isDuplicate(customer, id) {
 }
 
 // Obrazec za novo stranko (brez parametra id) ali za urejanje obstoječe (route.params.id).
+// returnToInvoice: stranka se dodaja z obrazca računa, zato se po shranjevanju vrnemo tja.
 export default function CustomerEditScreen({ navigation, route }) {
   const id = route.params?.id;
+  const returnToInvoice = route.params?.returnToInvoice;
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -64,8 +66,14 @@ export default function CustomerEditScreen({ navigation, route }) {
       setSaving(false);
       return;
     }
-    await saveCustomer({ ...customer, id });
-    navigation.goBack();
+    const savedId = await saveCustomer({ ...customer, id });
+    if (returnToInvoice) {
+      // popTo se vrne na obrazec računa in mu doda parameter z novo stranko;
+      // merge ohrani ostale parametre obrazca (npr. račun, ki se ureja).
+      navigation.popTo('UrediRacun', { newCustomerId: savedId }, { merge: true });
+    } else {
+      navigation.goBack();
+    }
   }
 
   // Brisanje zahteva potrditev v sistemskem oknu (US-02).

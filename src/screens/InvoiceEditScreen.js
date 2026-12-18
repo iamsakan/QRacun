@@ -33,7 +33,7 @@ function isPositive(text) {
 }
 
 // Obrazec Nov račun (US-03): stranka, datumi, postavke, opomba in sproten izračun zneska.
-export default function InvoiceEditScreen({ navigation }) {
+export default function InvoiceEditScreen({ navigation, route }) {
   const today = todayIso();
   const [customers, setCustomers] = useState([]);
   const [customer, setCustomer] = useState(null);
@@ -58,6 +58,16 @@ export default function InvoiceEditScreen({ navigation }) {
       setDueDate(addDays(today, profile.defaultDueDays));
     });
   }, [today]);
+
+  // Nova stranka, dodana z »+ Nova stranka« v oknu za izbiro (F7.4): osveži seznam in jo izberi.
+  const newCustomerId = route.params?.newCustomerId;
+  useEffect(() => {
+    if (!newCustomerId) return;
+    listCustomers().then((list) => {
+      setCustomers(list);
+      setCustomer(list.find((c) => c.id === newCustomerId) ?? null);
+    });
+  }, [newCustomerId]);
 
   // Številka, ki jo bo račun dobil; odvisna je od leta v datumu izdaje (8.6.3).
   useEffect(() => {
@@ -212,6 +222,10 @@ export default function InvoiceEditScreen({ navigation }) {
           setPickerOpen(false);
         }}
         onClose={() => setPickerOpen(false)}
+        onNew={() => {
+          setPickerOpen(false);
+          navigation.navigate('UrediStranko', { returnToInvoice: true });
+        }}
       />
     </FormScroll>
   );
@@ -316,7 +330,7 @@ function ItemCard({ item, index, canRemove, showErrors, onChange, onRemove }) {
 }
 
 // Spodnje okno za izbiro stranke z iskanjem.
-function CustomerPicker({ visible, customers, selectedId, onSelect, onClose }) {
+function CustomerPicker({ visible, customers, selectedId, onSelect, onClose, onNew }) {
   const [query, setQuery] = useState('');
   const key = searchKey(query.trim());
   const shown = customers.filter((c) => searchKey(c.name).includes(key));
@@ -336,6 +350,18 @@ function CustomerPicker({ visible, customers, selectedId, onSelect, onClose }) {
           data={shown}
           keyExtractor={(c) => c.id}
           keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            <Pressable
+              onPress={onNew}
+              accessibilityRole="button"
+              style={({ pressed }) => [picker.row, pressed && picker.rowSelected]}
+            >
+              <View style={picker.newIcon}>
+                <Text style={picker.newPlus}>+</Text>
+              </View>
+              <Text style={picker.newText}>Nova stranka</Text>
+            </Pressable>
+          }
           renderItem={({ item }) => {
             const selected = item.id === selectedId;
             return (
@@ -360,7 +386,7 @@ function CustomerPicker({ visible, customers, selectedId, onSelect, onClose }) {
           }}
           ListEmptyComponent={
             customers.length === 0 ? (
-              <EmptyState icon="customers" title="Še nimaš strank" text="Dodaj stranko na zavihku Stranke." />
+              <EmptyState title="Še nimaš strank" text="Dodaj prvo stranko z »Nova stranka« zgoraj." />
             ) : (
               <EmptyState title={`Ni strank za »${query.trim()}«`} text="Preveri črkovanje." />
             )
@@ -433,7 +459,7 @@ const local = StyleSheet.create({
     marginBottom: 16,
   },
   addItemPressed: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-  addItemText: { fontFamily: fonts.bold, fontSize: 15, color: colors.primaryDark },
+  addItemText: { fontFamily: fonts.bold, fontSize: 15, color: colors.primaryDark, includeFontPadding: false },
   vatNote: { marginBottom: 16 },
 
   footer: {
@@ -474,4 +500,21 @@ const picker = StyleSheet.create({
   },
   rowSelected: { backgroundColor: colors.primarySoft },
   check: { fontFamily: fonts.extrabold, fontSize: 18, color: colors.primary },
+  newIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  newPlus: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    lineHeight: 26,
+    color: colors.onPrimary,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  newText: { fontFamily: fonts.bold, fontSize: 16, color: colors.primaryDark },
 });

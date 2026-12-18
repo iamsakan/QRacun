@@ -306,6 +306,11 @@ export const styles = StyleSheet.create({
   listContent: { padding: spacing, paddingBottom: 100 },
 });
 
+// Android nad in pod črkami doda prostor za naglase (includeFontPadding), ki je pri pisavi
+// Plus Jakarta Sans neenak, zato besedilo ne bi bilo na sredini gumba. Izklopimo ga in
+// nastavimo višino vrstice; textAlign poravna tudi besedilo, ki se prelomi v dve vrstici.
+const centeredText = { textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false };
+
 const btn = StyleSheet.create({
   base: {
     minHeight: 52,
@@ -323,7 +328,7 @@ const btn = StyleSheet.create({
   pressed: { transform: [{ scale: 0.98 }], opacity: 0.9 },
   primaryPressed: { backgroundColor: colors.primaryDark, opacity: 1 },
   inactive: { opacity: 0.45 },
-  text: { fontFamily: fonts.bold, fontSize: 16 },
+  text: { ...centeredText, flexShrink: 1, fontFamily: fonts.bold, fontSize: 16, lineHeight: 22 },
   primaryText: { color: colors.onPrimary },
   secondaryText: { color: colors.primaryDark },
   dangerText: { color: colors.danger },
@@ -389,13 +394,13 @@ const chip = StyleSheet.create({
     justifyContent: 'center',
   },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  text: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  text: { ...centeredText, fontFamily: fonts.semibold, fontSize: 14, lineHeight: 18, color: colors.text },
   selectedText: { color: colors.onPrimary },
 });
 
 const statusStyle = StyleSheet.create({
   base: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  text: { fontFamily: fonts.bold, fontSize: 12 },
+  text: { ...centeredText, fontFamily: fonts.bold, fontSize: 12, lineHeight: 16 },
   open: { backgroundColor: colors.openBg },
   openText: { color: colors.open },
   overdue: { backgroundColor: colors.overdueBg },
