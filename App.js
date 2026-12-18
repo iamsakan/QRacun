@@ -49,7 +49,7 @@ const navTheme = {
   },
 };
 
-// Ikona zavihka; izbran zavihek ima ikono na svetli indigo »piluli«.
+// Ikona zavihka; izbran zavihek ima ikono na svetlo modri »piluli«.
 function tabIcon(name) {
   return function TabBarIcon({ color, focused }) {
     return (

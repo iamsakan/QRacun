@@ -23,7 +23,7 @@ import { Icon } from './icons';
 import { STATUS_LABELS } from './invoice';
 import { colors, fonts, radius, spacing } from './theme';
 
-// Gumb. variant: 'primary' (poln indigo), 'secondary' (obrobljen) ali 'danger' (rdeč).
+// Gumb. variant: 'primary' (poln, glavna barva), 'secondary' (obrobljen) ali 'danger' (rdeč).
 // loading pokaže vrtavko in onemogoči ponovni pritisk.
 export function Button({ title, onPress, variant = 'primary', disabled = false, loading = false, style }) {
   const inactive = disabled || loading;
@@ -254,7 +254,7 @@ export function EmptyState({ icon, title, text }) {
   );
 }
 
-// Začetnica stranke v indigo krogu (seznam strank, izbira stranke na računu).
+// Začetnica stranke v svetlo modrem krogu (seznam strank, izbira stranke na računu).
 export function Avatar({ name, size = 40 }) {
   return (
     <View style={[avatar.circle, { width: size, height: size, borderRadius: size / 2 }]}>

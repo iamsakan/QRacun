@@ -96,7 +96,7 @@ export default function InvoicesScreen({ navigation }) {
   );
 }
 
-// Indigo kartica s skupnim zneskom, ki ga podjetnik še pričakuje, razdeljenim na odprto in zapadlo.
+// Modra kartica s skupnim zneskom, ki ga podjetnik še pričakuje, razdeljenim na odprto in zapadlo.
 // Tap na »Zapadlo« vklopi filter Zapadli.
 function Summary({ open, openCount, overdue, overdueCount, onOverduePress }) {
   return (
@@ -159,7 +159,7 @@ const summary = StyleSheet.create({
   total: { fontFamily: fonts.extrabold, fontSize: 30, color: colors.onPrimary, marginTop: 2 },
   parts: { flexDirection: 'row', gap: 10, marginTop: 12 },
   part: { flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  // Odprto v obrnjenih barvah kartice (belo z indigo besedilom), Zapadlo rdeče.
+  // Odprto v obrnjenih barvah kartice (belo z modrim besedilom), Zapadlo rdeče.
   open: { backgroundColor: colors.card },
   openText: { color: colors.primaryDark },
   overdue: { backgroundColor: colors.overdueBg },

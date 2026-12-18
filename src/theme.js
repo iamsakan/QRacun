@@ -8,9 +8,10 @@ export const colors = {
   text: '#161827',
   muted: '#687083', // manj pomembno besedilo
 
-  primary: '#4338CA', // indigo: gumbi, izbran zavihek
-  primarySoft: '#E8E7FB', // svetlo ozadje izbranega
-  primaryDark: '#3730A3', // besedilo na svetlem indigo ozadju
+  // Glavna modra: kontrast z belim besedilom 7,0 : 1 (WCAG AAA).
+  primary: '#105E8C', // gumbi, kartica s povzetkom, izbran zavihek
+  primarySoft: '#D7ECF8', // svetlo ozadje izbranega
+  primaryDark: '#0C4769', // besedilo na svetlem modrem ozadju (kontrast 8,1 : 1)
   onPrimary: '#FFFFFF',
 
   danger: '#B42318',

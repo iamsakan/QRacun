@@ -8,6 +8,7 @@ import * as Sharing from 'expo-sharing';
 
 import { daysBetween, formatDate, formatMoney, formatNumber, pluralSl, todayIso } from './format';
 import { VAT_EXEMPT_NOTE, invoiceReference, invoiceTotal, invoiceTotals, lineTotal } from './invoice';
+import { colors } from './theme';
 import { buildUpnQr, formatIban, isValidSlovenianIban, upnQrSvg } from './upnQr';
 
 // Stran A4 v točkah (1/72 palca): 210 × 297 mm. Privzeto bi bil ameriški format Letter.
@@ -84,9 +85,9 @@ export function invoiceHtml(invoice, customer, profile) {
   /* Sistemska pisava, ki jo ima vsaka naprava; PDF jo shrani v datoteko. */
   body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #161827; margin: 0; }
   .head { display: flex; justify-content: space-between; align-items: flex-start;
-          border-bottom: 2.5pt solid #4338CA; padding-bottom: 10pt; margin-bottom: 16pt; }
+          border-bottom: 2.5pt solid ${colors.primary}; padding-bottom: 10pt; margin-bottom: 16pt; }
   .seller b { font-size: 13pt; }
-  h1 { margin: 0; font-size: 24pt; color: #4338CA; letter-spacing: 0.5pt; text-align: right; }
+  h1 { margin: 0; font-size: 24pt; color: ${colors.primary}; letter-spacing: 0.5pt; text-align: right; }
   .number { text-align: right; font-weight: bold; font-size: 12pt; }
   .two { display: flex; gap: 24pt; margin-bottom: 16pt; }
   .two > div { flex: 1; }
