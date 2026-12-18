@@ -1,13 +1,14 @@
-// PDF računa (US-05): HTML z vsemi podatki in kodo UPN QR, ki ga expo-print pretvori v PDF.
+// Dokumenti za stranko: PDF računa (US-05) in besedilo opomina (US-08).
+// PDF je HTML z vsemi podatki in kodo UPN QR, ki ga expo-print pretvori v PDF.
 // PDF nastane v začasni mapi aplikacije (Paths.cache) in pride ven le, ko ga uporabnik deli (NFR-06).
 
 import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
-import { formatDate, formatMoney, formatNumber } from './format';
-import { VAT_EXEMPT_NOTE, invoiceReference, invoiceTotals, lineTotal } from './invoice';
-import { buildUpnQr, formatIban, upnQrSvg } from './upnQr';
+import { daysBetween, formatDate, formatMoney, formatNumber, pluralSl, todayIso } from './format';
+import { VAT_EXEMPT_NOTE, invoiceReference, invoiceTotal, invoiceTotals, lineTotal } from './invoice';
+import { buildUpnQr, formatIban, isValidSlovenianIban, upnQrSvg } from './upnQr';
 
 // Stran A4 v točkah (1/72 palca): 210 × 297 mm. Privzeto bi bil ameriški format Letter.
 const A4 = { width: 595, height: 842 };
@@ -176,4 +177,22 @@ export async function shareInvoicePdf(invoice, customer, profile) {
 // Odpre sistemski predogled tiskanja z računom na strani A4 (US-05).
 export async function printInvoice(invoice, customer, profile) {
   await Print.printAsync({ html: invoiceHtml(invoice, customer, profile), ...A4 });
+}
+
+// Besedilo opomina za zapadel račun (US-08): številka, znesek, dnevi zamude, IBAN in sklic.
+export function reminderText(invoice, profile, today = todayIso()) {
+  const days = pluralSl(daysBetween(invoice.dueDate, today), ['dan', 'dneva', 'dnevi', 'dni']);
+  const bank = isValidSlovenianIban(profile.iban)
+    ? `IBAN: ${formatIban(profile.iban)}\nSklic: ${invoiceReference(invoice.number)}\nPrejemnik: ${profile.name}\n\n`
+    : '';
+  return (
+    'Spoštovani,\n\n' +
+    `opozarjamo vas, da račun št. ${invoice.number} z dne ${formatDate(invoice.issueDate)} ` +
+    `v znesku ${formatMoney(invoiceTotal(invoice))} še ni poravnan. ` +
+    `Rok plačila je bil ${formatDate(invoice.dueDate)}, kar pomeni ${days} zamude.\n\n` +
+    'Prosimo, da znesek poravnate čim prej.\n\n' +
+    bank +
+    'Če ste račun medtem že plačali, se vam zahvaljujemo in to sporočilo prezrite.\n\n' +
+    `Lep pozdrav,\n${profile.name}`
+  );
 }

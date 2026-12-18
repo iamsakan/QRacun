@@ -27,6 +27,8 @@ import {
 } from '../src/invoice';
 import jsQR from 'jsqr';
 
+import { invoiceFileName, invoiceHtml, reminderText } from '../src/pdf';
+
 import {
   LATIN2,
   buildUpnQr,
@@ -300,5 +302,47 @@ describe('UPN QR', () => {
       { ...profile, name: long('Č'), address: long('a'), city: long('b') }
     );
     expect(decode(upnQrSvg(text)).binaryData).toEqual(latin2Bytes(text));
+  });
+});
+
+describe('dokumenti za stranko', () => {
+  const profile = { name: 'Janez Novak s.p.', address: 'Dunajska cesta 1', city: '1000 Ljubljana', iban: 'SI56191000000123438' };
+  const customer = { name: 'Studio Lipa d.o.o.', address: 'Glavni trg 3', city: '3000 Celje' };
+  // Račun 2026-003 za 120,00 €, zapadel 04.11.2026 (US-08).
+  const invoice = {
+    number: '2026-003',
+    issueDate: '2026-10-20',
+    serviceDate: '2026-10-20',
+    dueDate: '2026-11-04',
+    vatRate: 0,
+    note: '',
+    items: [{ description: 'Fotografiranje', quantity: 1, unit: 'kos', price: 120 }],
+  };
+
+  test('opomin z dnevi zamude, IBAN in sklicem (US-08)', () => {
+    const text = reminderText(invoice, profile, '2026-11-20');
+    expect(text).toContain('2026-003');
+    expect(text).toContain('120,00 €');
+    expect(text).toContain('16 dni zamude');
+    expect(text).toContain('IBAN: SI56 1910 0000 0123 438');
+    expect(text).toContain('Sklic: SI00 2026-003');
+    expect(reminderText(invoice, profile, '2026-11-05')).toContain('1 dan zamude');
+    expect(reminderText(invoice, profile, '2026-11-06')).toContain('2 dneva zamude');
+    // Brez veljavnega IBAN-a ni podatkov za plačilo.
+    expect(reminderText(invoice, { ...profile, iban: '' }, '2026-11-20')).not.toContain('IBAN');
+  });
+
+  test('PDF: ime datoteke, zaščita besedila in koda (US-05)', () => {
+    expect(invoiceFileName(invoice)).toBe('racun_2026-003.pdf');
+    const html = invoiceHtml(invoice, { ...customer, name: 'A <b> & B' }, profile);
+    expect(html).toContain('A &lt;b&gt; &amp; B');
+    expect(html).not.toContain('<b> &');
+    expect(html).toContain('Sklic: SI00 2026-003');
+    expect(html).toContain('<svg');
+    expect(html).toContain('DDV ni obračunan');
+    // Brez IBAN-a PDF nastane brez kode (7.2), z DDV pa ima vrstice DDV.
+    const withVat = invoiceHtml({ ...invoice, vatRate: 22 }, customer, { ...profile, iban: '' });
+    expect(withVat).not.toContain('<svg');
+    expect(withVat).toContain('DDV 22 %');
   });
 });
