@@ -22,7 +22,20 @@ import {
   nextInvoiceNumber,
   round2,
 } from '../src/invoice';
-import { formatIban, isValidSlovenianIban, normalizeIban, slovenianIbanDigits } from '../src/upnQr';
+import jsQR from 'jsqr';
+
+import {
+  LATIN2,
+  buildUpnQr,
+  cleanField,
+  formatIban,
+  isValidSlovenianIban,
+  latin2Bytes,
+  makeUpnQr,
+  normalizeIban,
+  slovenianIbanDigits,
+  upnQrSvg,
+} from '../src/upnQr';
 
 describe('oblikovanje', () => {
   test('znesek z decimalno vejico in piko za tisočice', () => {
@@ -151,4 +164,106 @@ test('slovenska dvojina in množina', () => {
   expect(pluralSl(11, forms)).toBe('11 računov');
   expect(pluralSl(101, forms)).toBe('101 račun');
   expect(pluralSl(102, forms)).toBe('102 računa');
+});
+
+describe('UPN QR', () => {
+  // Račun 2026-004 iz specifikacije (7.2): 1 × 200,00 + 2 × 45,50 = 291,00 €, brez DDV.
+  const invoice = {
+    number: '2026-004',
+    dueDate: '2026-11-25',
+    vatRate: 0,
+    items: [
+      { description: 'Izdelava spletne strani', quantity: 1, unit: 'kos', price: 200 },
+      { description: 'Vzdrževanje', quantity: 2, unit: 'ura', price: 45.5 },
+    ],
+  };
+  const customer = { name: 'Pekarna Klas d.o.o.', address: 'Celovška cesta 12', city: '1000 Ljubljana' };
+  const profile = {
+    name: 'Janez Novak s.p.',
+    address: 'Dunajska cesta 1',
+    city: '1000 Ljubljana',
+    iban: 'SI56 1910 0000 0123 438',
+  };
+
+  // Koda iz SVG -> slika (RGBA, vsak modul 4 × 4 piksle), ki jo prebere dekoder jsQR.
+  function decode(svg) {
+    const scale = 4;
+    const size = Number(svg.match(/viewBox="0 0 (\d+)/)[1]) * scale;
+    const pixels = new Uint8ClampedArray(size * size * 4).fill(255); // bela slika
+    for (const [, x, y, length] of svg.matchAll(/M(\d+) (\d+)h(\d+)/g)) {
+      for (let dy = 0; dy < scale; dy++) {
+        for (let dx = 0; dx < length * scale; dx++) {
+          const i = ((y * scale + dy) * size + x * scale + dx) * 4;
+          pixels[i] = pixels[i + 1] = pixels[i + 2] = 0; // črn piksel
+        }
+      }
+    }
+    return jsQR(pixels, size, size);
+  }
+
+  test('vsebina kode za račun 2026-004 (8.6.1)', () => {
+    const expected = [
+      'UPNQR', '', '', '', '',
+      'Pekarna Klas d.o.o.', 'Celovška cesta 12', '1000 Ljubljana',
+      '00000029100', '', '', 'OTHR',
+      'Plačilo računa 2026-004', '25.11.2026', 'SI56191000000123438', 'SI002026-004',
+      'Janez Novak s.p.', 'Dunajska cesta 1', '1000 Ljubljana',
+      '199',
+    ];
+    expect(buildUpnQr(invoice, customer, profile)).toBe(expected.join('\n') + '\n');
+  });
+
+  test('znesek v centih in kontrolna vsota', () => {
+    // 1,5 × 33,33 = 50,00; DDV 22 % = 11,00; za plačilo 61,00 €.
+    const text = buildUpnQr({ ...invoice, vatRate: 22, items: [{ quantity: 1.5, price: 33.33 }] }, customer, profile);
+    const fields = text.split('\n');
+    expect(fields).toHaveLength(21); // 20 polj, za zadnjim je še LF
+    expect(fields[8]).toBe('00000006100');
+    const length = fields.slice(0, 19).reduce((sum, field) => sum + field.length, 0);
+    expect(fields[19]).toBe(String(length + 19).padStart(3, '0'));
+  });
+
+  test('brez veljavnega IBAN ali naziva s.p. ni kode (US-04)', () => {
+    expect(buildUpnQr(invoice, customer, { ...profile, iban: 'SI56 0123 4567 8901 234' })).toBeNull();
+    expect(buildUpnQr(invoice, customer, { ...profile, iban: '' })).toBeNull();
+    expect(buildUpnQr(invoice, customer, { ...profile, name: '  ' })).toBeNull();
+  });
+
+  test('čiščenje polj', () => {
+    expect(cleanField('  Pekarna\nKlas\r\n\td.o.o. ', 33)).toBe('Pekarna Klas d.o.o.');
+    // Znaki zunaj ISO 8859-2 postanejo »?«, emoji je en znak.
+    expect(cleanField('Café 😀 Москва €', 33)).toBe('Café ? ?????? ?');
+    expect(cleanField('A'.repeat(50), 33)).toBe('A'.repeat(33));
+    expect(cleanField(null, 10)).toBe('');
+
+    const text = buildUpnQr(invoice, { ...customer, name: 'Zelo dolgo ime podjetja d.o.o.\nPodružnica Maribor' }, profile);
+    expect(text.split('\n')[5]).toBe('Zelo dolgo ime podjetja d.o.o. Po');
+  });
+
+  test('kodiranje ISO 8859-2', () => {
+    // Tabela se ujema z vgrajenim dekoderjem za bajte 160-255.
+    const upper = Uint8Array.from({ length: 96 }, (_, i) => 160 + i);
+    expect(new TextDecoder('iso-8859-2').decode(upper)).toBe(LATIN2);
+    expect(latin2Bytes('Aa ČŠŽčšž')).toEqual([65, 97, 32, 0xc8, 0xa9, 0xae, 0xe8, 0xb9, 0xbe]);
+    expect(latin2Bytes('€')).toEqual([63]);
+  });
+
+  test('koda QR verzije 15, ki jo dekoder prebere (NFR-04)', () => {
+    const text = buildUpnQr(invoice, customer, { ...profile, name: 'Žan Čebašek s.p.' });
+    expect(makeUpnQr(text).getModuleCount()).toBe(77); // verzija 15 = 17 + 4 × 15 modulov
+
+    const svg = upnQrSvg(text, 200);
+    expect(svg).toContain('width="200"');
+    expect(decode(svg).binaryData).toEqual(latin2Bytes(text));
+  });
+
+  test('najdaljša možna vsebina gre v kodo', () => {
+    const long = (ch) => ch.repeat(60);
+    const text = buildUpnQr(
+      { ...invoice, number: '2026-' + '9'.repeat(40) },
+      { name: long('Š'), address: long('x'), city: long('y') },
+      { ...profile, name: long('Č'), address: long('a'), city: long('b') }
+    );
+    expect(decode(upnQrSvg(text)).binaryData).toEqual(latin2Bytes(text));
+  });
 });
