@@ -164,10 +164,13 @@ export function invoiceFileName(invoice) {
 // Izdela PDF in odpre sistemsko okno za deljenje (e-pošta, Viber, Drive ...).
 // Če uporabnik okno zapre brez izbire, se ne zgodi nič (US-05, Preklic deljenja).
 export async function shareInvoicePdf(invoice, customer, profile) {
-  const { uri } = await Print.printToFileAsync({ html: invoiceHtml(invoice, customer, profile), ...A4 });
-  // expo-print da datoteki naključno ime, zato jo preimenujemo, da jo stranka prepozna.
+  // expo-print da datoteki naključno ime, stranka pa naj dobi »racun_2026-004.pdf«.
+  // Zato vzamemo vsebino PDF-ja kot base64 in jo sami zapišemo v datoteko s pravim imenom.
+  // (Premik datoteke od expo-print je Android zavrnil z »Missing 'READ' permission«, tako se mu izognemo.)
+  const { base64 } = await Print.printToFileAsync({ html: invoiceHtml(invoice, customer, profile), ...A4, base64: true });
   const pdf = new File(Paths.cache, invoiceFileName(invoice));
-  await new File(uri).move(pdf, { overwrite: true });
+  pdf.create({ overwrite: true });
+  await pdf.write(base64, { encoding: 'base64' });
   await Sharing.shareAsync(pdf.uri, {
     mimeType: 'application/pdf',
     UTI: 'com.adobe.pdf',
